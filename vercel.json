@@ -1,4 +1,4 @@
 {
-  "buildCommand": "mkdir -p public && unzip -oq 'playrell-yangilangan (1).zip' -d public",
+  "buildCommand": "mkdir -p public && unzip -oq 'playrell-v2.zip' -d public",
   "outputDirectory": "public"
 }
