@@ -1,4 +1,4 @@
 {
-  "buildCommand": "mkdir -p public && unzip -oq 'playrell-v6.zip' -d public && sed -i 's/location[.]host/\"playrell-shashka.onrender.com\"/g' public/game-shashka.js && rm -f public/shashka-server.py",
+  "buildCommand": "mkdir -p public && unzip -oq 'playrell-v7.zip' -d public && sed -i 's/location[.]host/\"playrell-shashka.onrender.com\"/g' public/game-shashka.js && rm -f public/shashka-server.py",
   "outputDirectory": "public"
 }
