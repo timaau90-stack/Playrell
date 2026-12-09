@@ -1,4 +1,4 @@
 {
-  "buildCommand": "mkdir -p public;for f in playrell-sayt-qism-?.zip playrell-yangilanish-oyin-siz.zip kino-yangilanish.zip kino-sayt-yakuniy.zip konkurs-animatsiya.zip fon[123].zip uyda-yolgiz-sayt.zip dokon-smm.zip ma.zip mc[123].zip;do unzip -oq $f -d public||exit 1;done",
+  "buildCommand": "mkdir -p public;for f in playrell-sayt-qism-?.zip playrell-yangilanish-oyin-siz.zip kino-yangilanish.zip kino-sayt-yakuniy.zip konkurs-animatsiya.zip fon[123].zip uyda-yolgiz-sayt.zip dokon-smm.zip ma.zip mc[123].zip ai1.zip ai2.zip;do unzip -oq $f -d public||exit 1;done",
   "outputDirectory": "public"
 }
