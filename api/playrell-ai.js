@@ -26,7 +26,7 @@ async function d1(sql,params) {
  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${db}/query`,{
   method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({sql,params}),signal:AbortSignal.timeout(10000)
  });
- if (!r.ok) throw new Error('d1');
+ if (!r.ok) { const err=new Error('d1');err.status=r.status;throw err; }
  const o = await r.json();
  if (!o.success || !Array.isArray(o.result) || o.result.some(x=>x.success === false)) throw new Error('d1');
  return o.result[0]?.results || [];
@@ -45,22 +45,26 @@ module.exports = async function(req,res) {
  const user=crypto.createHmac('sha256',bot).update('playrell-ai:'+userId).digest('hex');
  // Midnight Uzbekistan time; ISO date of UTC+05, independent of server timezone.
  const day=new Date(Date.now()+5*3600*1000).toISOString().slice(0,10);
- let reserved=false;
+ let reserved=false, stage='D1-JADVAL';
  try {
   await d1('CREATE TABLE IF NOT EXISTS playrell_ai_quota (user_key TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(user_key,day))',[]);
+  stage='D1-LIMIT';
   const rows=await d1('INSERT INTO playrell_ai_quota (user_key,day,used) VALUES (?1,?2,1) ON CONFLICT(user_key,day) DO UPDATE SET used=used+1 WHERE used<5 RETURNING used',[user,day]);
   if(!rows.length) return res.status(429).json({error:'Bugungi 5 ta bepul rasm limitingiz tugadi.'});
   reserved=true;
+  stage='AI-SOROV';
   const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/black-forest-labs/flux-1-schnell`,{
    method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),steps:4}),signal:AbortSignal.timeout(45000)
   });
-  if (!r.ok) { const err=new Error('image');err.rate=r.status===429;throw err; }
+  if (!r.ok) { const err=new Error('image');err.rate=r.status===429;err.status=r.status;throw err; }
+  stage='AI-JAVOB';
   const result=await r.json(); const image=result?.result?.image;
   if(!result.success || typeof image!=='string' || image.length>4000000 || !/^[A-Za-z0-9+/=\r\n]+$/.test(image)) throw new Error('image');
   return res.status(200).json({image,remaining:5-rows[0].used});
  }catch(err){
   if(reserved) { try {await d1('UPDATE playrell_ai_quota SET used=MAX(0,used-1) WHERE user_key=?1 AND day=?2',[user,day]);} catch {} }
-  return res.status(err.rate?429:503).json({error:err.rate?'Umumiy AI limiti tugagan. Keyinroq urinib ko‘ring.':'Hozir rasm yaratib bo‘lmadi. Keyinroq urinib ko‘ring.'});
+  const code = `${stage}${Number.isInteger(err.status)?'-'+err.status:''}`;
+  return res.status(err.rate?429:503).json({error:err.rate?'Umumiy AI limiti tugagan. Keyinroq urinib ko‘ring.':`Rasm yaratib bo‘lmadi. Xato kodi: ${code}`});
  }
 };
 module.exports.verifyTelegram=verifyTelegram;
