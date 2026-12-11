@@ -1,0 +1,12 @@
+name = "playrell-mars"
+main = "index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "WORLD"
+class_name = "MarsWorld"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MarsWorld"]
