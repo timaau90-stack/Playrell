@@ -20,7 +20,7 @@ for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) {
   LAYOUT[`p${i}_${j}`] = { x, z, price: Math.max(300, r50(300 + Math.max(0, 1500 - d * 8))) };
 }
 const CATALOG = {
-  houses: { dome: { name: 'Gumbaz uy', price: 400 }, module: { name: 'Modul uy', price: 700 }, tower: { name: 'Minora', price: 1100 }, villa: { name: 'Mars villa', price: 1800 } },
+  houses: { dome: { name: 'Gumbaz uy', price: 400 }, module: { name: 'Modul uy', price: 700 }, tower: { name: 'Minora', price: 1100 }, villa: { name: 'Mars villa', price: 1800 }, palace: { name: 'Mars saroyi', price: 0, owner_only: true } },
   furniture: {
     bed: { name: 'Karavot', price: 120 }, sofa: { name: 'Divan', price: 150 }, table: { name: 'Stol', price: 80 }, chair: { name: 'Stul', price: 40 },
     lamp: { name: 'Chiroq', price: 35 }, plant: { name: 'Gul', price: 30 }, tv: { name: 'Televizor', price: 200 }, rug: { name: 'Gilam', price: 50 },
@@ -35,6 +35,9 @@ const CATALOG = {
   walk_speed: 7, start_coins: 1500, daily: 150, mine_reward: 12, upgrade: { 2: 0.6, 3: 1.0 },
 };
 const ROOM_CELLS = 7, EXT_SLOTS = 6;
+// O'yin egasi: maxfiy havola kaliti xeshi (kalitning o'zi bu yerda yo'q)
+const OWNER_HASH = '307b13525e24ec17fe6d4bb6d53f79b6ff8e4070b869fa93c6c667eb106aed3c';
+const OWNER_COINS = 1000000000;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
 const color = (v, d) => (typeof v === 'string' && COLOR.test(v) ? v : d);
@@ -102,6 +105,7 @@ export class MarsWorld {
       await this.storage.put('nodes', this.nodes.map(n => ({ ...n, ready: 0 })));
     }
     this.chatlog = (await this.storage.get('chatlog')) || [];
+    this.owners = new Set((await this.storage.get('owners')) || []);
   }
   async fetch(req) {
     await this.ready;
@@ -145,10 +149,10 @@ export class MarsWorld {
     for (const id of own) { const p = this.plots[id]; for (const it of p.items || []) used[it[0]] = (used[it[0]] || 0) + 1; for (const e of p.ext || []) if (e) used[e] = (used[e] || 0) + 1; }
     const free = {}; for (const [k, v] of Object.entries(d.inv)) if (v - (used[k] || 0) > 0) free[k] = v - (used[k] || 0);
     const friends = d.friends.slice(0, 100).map(f => ({ id: f, name: this.players.get(f)?.name || this.names?.[f] || 'Do‘st', online: this.online.has(f) }));
-    return { t: 'me', id: d.id, name: d.name, av: d.av, coins: d.coins, inv: d.inv, free, veh: d.veh, cur: c.v, code: d.code, plots: own, friends, daily: d.daily !== today(),
+    return { t: 'me', owner: !!c.owner, id: d.id, name: d.name, av: d.av, coins: d.coins, inv: d.inv, free, veh: d.veh, cur: c.v, code: d.code, plots: own, friends, daily: d.daily !== today(),
       job: c.job && { x: c.job.x, z: c.job.z, reward: c.job.reward, label: c.job.label } };
   }
-  pinfo(c) { return { id: c.pid, name: c.doc.name, av: c.doc.av, v: c.v || '' }; }
+  pinfo(c) { return { id: c.pid, name: (c.owner ? '👑 ' : '') + c.doc.name, av: c.doc.av, v: c.v || '', o: c.owner ? 1 : 0 }; }
   startTick() {
     if (this.timer) return;
     this.timer = setInterval(() => {
@@ -207,8 +211,9 @@ export class MarsWorld {
     }
     const old = this.online.get(pid);
     if (old) { try { old.ws.send(JSON.stringify({ t: 'fatal', text: 'Siz boshqa oynada kirdingiz.' })); old.ws.close(); } catch {} this.online.delete(pid); }
-    const c = { ws, pid, doc, x: SPAWN[0] + (Math.random() - 0.5) * 8, z: SPAWN[1] + Math.random() * 5 - 2, ry: 0, v: null, a: 0, t: Date.now(), house: null, chatT: 0, job: null, mineT: 0, bucket: 40, bucketT: Date.now() };
+    const c = { owner: this.owners.has(pid), ws, pid, doc, x: SPAWN[0] + (Math.random() - 0.5) * 8, z: SPAWN[1] + Math.random() * 5 - 2, ry: 0, v: null, a: 0, t: Date.now(), house: null, chatT: 0, job: null, mineT: 0, bucket: 40, bucketT: Date.now() };
     this.online.set(pid, c);
+    if (c.owner) doc.coins = OWNER_COINS;
     // do'stlar ismlari
     for (const f of doc.friends) if (!this.players.has(f)) await this.getPlayer(f);
     this.send(c, { t: 'welcome', guest: !tg, catalog: CATALOG, shops: SHOPS, spawn: [c.x, c.z], plots: Object.keys(LAYOUT).map(id => this.plotPub(id)), nodes: this.nodes, now: Date.now() / 1000,
@@ -224,7 +229,20 @@ export class MarsWorld {
   // ------------------------------------------------------------ xabarlar
   async on(c, m) {
     const d = c.doc, cat = CATALOG, t = m.t;
+    if (c.owner) d.coins = OWNER_COINS;
+    try { await this.handleMsg(c, m, d, cat, t); } finally { if (c.owner && d.coins !== OWNER_COINS) { d.coins = OWNER_COINS; this.savePlayer(d); } }
+  }
+  async handleMsg(c, m, d, cat, t) {
     switch (t) {
+      case 'claim': {
+        const key = String(m.key || '').slice(0, 100);
+        if (!key || (await sha256(key)) !== OWNER_HASH) return this.toast(c, 'Havola noto‘g‘ri.', false);
+        this.owners.add(c.pid);
+        this.storage.put('owners', [...this.owners].slice(-10));
+        c.owner = true; d.coins = OWNER_COINS; this.savePlayer(d);
+        this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
+        return this.toast(c, '👑 Siz Mars egasisiz! Tangalar cheksiz, «Mars saroyi» faqat siz uchun ochildi.');
+      }
       case 'mv': {
         const x = Number(m.x), z = Number(m.z); if (!Number.isFinite(x) || !Number.isFinite(z)) return;
         const now = Date.now(), dt = Math.min(2, (now - c.t) / 1000);
@@ -258,7 +276,7 @@ export class MarsWorld {
         const text = clean(m.text, 140), now = Date.now();
         if (!text || now - c.chatT < 1000) return;
         c.chatT = now;
-        const item = { t: 'chat', id: c.pid, name: d.name, text };
+        const item = { t: 'chat', id: c.pid, name: (c.owner ? '👑 ' : '') + d.name, text };
         this.chatlog = [...this.chatlog, item].slice(-40); this.storage.put('chatlog', this.chatlog);
         return this.bcast(item);
       }
@@ -275,12 +293,13 @@ export class MarsWorld {
       case 'build': {
         const id = String(m.plot), p = this.plots[id], style = m.style;
         if (!p || p.owner !== d.id || !cat.houses[style]) return;
+        if (cat.houses[style].owner_only && !c.owner) return this.toast(c, 'Bu uy faqat Mars egasi uchun.', false);
         let price = cat.houses[style].price;
         if (p.house) price = Math.max(0, price - Math.floor(cat.houses[p.house.style].price / 2));
         if (d.coins < price) return this.toast(c, 'Tanga yetmaydi.', false);
         d.coins -= price;
         const prev = p.house || {};
-        p.house = { style, color: color(m.color, prev.color || '#e8a060'), name: clean(m.name, 24) || prev.name || d.name + ' uyi', level: prev.level || 1 };
+        p.house = { style, color: color(m.color, prev.color || '#e8a060'), name: clean(m.name, 24) || prev.name || d.name + ' uyi', level: style === 'palace' ? 3 : (prev.level || 1) };
         this.savePlayer(d); this.plotChanged(id); this.send(c, this.me(c));
         return this.toast(c, 'Uy qurildi!');
       }
@@ -412,6 +431,7 @@ export class MarsWorld {
         if (kind === 'item' && ((!cat.furniture[what] && !cat.exterior[what]) || this.freeCount(d, what) <= 0)) return this.toast(c, 'Sotish uchun bo‘sh buyum yo‘q.', false);
         if (kind === 'vehicle' && !d.veh.includes(what)) return;
         if (kind === 'plot' && this.plots[what]?.owner !== d.id) return;
+        if (kind === 'plot' && this.plots[what].house?.style === 'palace') return this.toast(c, 'Mars saroyini sotib bo‘lmaydi.', false);
         if (!['item', 'vehicle', 'plot'].includes(kind)) return;
         let label = (cat.furniture[what] || cat.exterior[what] || cat.vehicles[what] || {}).name || 'Uchastka';
         if (kind === 'plot' && this.plots[what].house) label = 'Uy “' + this.plots[what].house.name + '” va yeri';
