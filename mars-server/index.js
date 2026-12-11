@@ -273,6 +273,8 @@ export class MarsWorld {
         return;
       }
       case 'chat': {
+        const ega = String(m.text || '').trim().match(/^\/ega\s+(\S+)$/i);
+        if (ega) return this.handleMsg(c, { t: 'claim', key: ega[1] }, d, cat, 'claim');
         const text = clean(m.text, 140), now = Date.now();
         if (!text || now - c.chatT < 1000) return;
         c.chatT = now;
