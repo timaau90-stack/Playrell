@@ -25,16 +25,21 @@ async function read(fresh) {
       const text = await new Response(r.stream).text();
       mem = { cat: JSON.parse(text), etag: r.blob.etag, at: Date.now() };
       return { cat: JSON.parse(text), etag: r.blob.etag };
-    } catch (e) { last = e; if (!/access|private|public|not found|404/i.test(String(e && e.message))) throw e; if (/not found|404/i.test(String(e && e.message))) { ACCESS = access; return { cat: null, etag: null }; } }
+    } catch (e) { last = e; }
   }
   throw last;
 }
 async function write(cat, etag) {
   const { put } = lib();
-  const opts = { access: ACCESS || 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
-  if (etag) opts.ifMatch = etag;
-  try { const r = await put(PATH, JSON.stringify(cat), opts); mem = { cat, etag: r.etag, at: Date.now() }; }
-  catch (e) { if (!ACCESS && /access|private|public/i.test(String(e && e.message))) { ACCESS = 'public'; return write(cat, etag); } throw e; }
+  const tries = ACCESS ? [ACCESS] : ['private', 'public'];
+  let last;
+  for (const access of tries) {
+    const opts = { access, contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
+    if (etag) opts.ifMatch = etag;
+    try { const r = await put(PATH, JSON.stringify(cat), opts); ACCESS = access; mem = { cat, etag: r.etag, at: Date.now() }; return; }
+    catch (e) { last = e; if (e && (e.name === 'BlobPreconditionFailedError' || /precondition|412/i.test(String(e.message)))) throw e; }
+  }
+  throw last;
 }
 async function mutate(fn) {
   for (let i = 0; i < 4; i++) {
@@ -320,7 +325,7 @@ module.exports = async (req, res) => {
     }
     res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
     res.status(200).json({ ok: true, items: store.publicList(cat) });
-  } catch (e) { console.error('kino', e && e.message); res.status(500).json({ ok: false }); }
+  } catch (e) { console.error('kino', e && e.message); res.status(500).json({ ok: false, error: String(e && e.message || e).replace(/Bearer\s+\S+/g, '').slice(0, 200) }); }
     return;
   }
   if (req.method === 'GET') {
