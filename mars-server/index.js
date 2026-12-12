@@ -133,7 +133,7 @@ const QUESTS = {
   sell: { name: 'Bozorda hosil soting', goal: 1, coins: 40, xp: 25 },
 };
 const Q_ALL = { coins: 100, xp: 80 };
-const ECON = { cap: 2500, loanCut: 0.5, loanMin: 500, loanMax: 3000, fee: 0.05, giftMin: 10, giftMax: 2000, giftDay: 3000, recvDay: 4000, rateWin: 300000, rateMax: 1200 };
+const ECON = { cap: 15000, loanCut: 0.5, loanMin: 500, loanMax: 3000, fee: 0.05, giftMin: 10, giftMax: 2000, giftDay: 3000, recvDay: 4000, rateWin: 300000, rateMax: 1200 };
 const LOAN_LIMIT = 2; // birinchi kredit + to'langach yana bitta
 const loanMaxOf = l => Math.min(ECON.loanMax, ECON.loanMin + 250 * (l - 1));
 const GARAGE = { base: 2, exp: [400, 900, 1800, 3500], kit: 45, kitHp: 50, wearM: 300, decals: { none: { name: 'Oddiy', price: 0 }, stripe: { name: 'Poyga chizig‘i', price: 120 }, twin: { name: 'Qo‘sh chiziq', price: 160 }, flame: { name: 'Olov naqshi', price: 220 }, gold: { name: 'Oltin bezak', price: 400 } } };
