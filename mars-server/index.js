@@ -28,13 +28,31 @@ const LAYOUT = {};
   for (let j = -5; j < 5; j++) for (let i = -5; i < 5; i++) {
     if (HUB.has(`${i},${j}`)) continue;
     const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, d = Math.hypot(x, z), dist = districtOf(i, j);
-    LAYOUT[`p${i}_${j}`] = { x, z, no: ++no, d: dist, price: Math.max(300, r50((300 + Math.max(0, 1500 - d * 8)) * DISTRICTS[dist].k)) };
+    LAYOUT[`p${i}_${j}`] = { x, z, no: ++no, d: dist, price: Math.max(900, r50((300 + Math.max(0, 1500 - d * 8)) * DISTRICTS[dist].k * 3)) };
   } }
 // Poyga trassasi (server tomonda tekshiriladi): oval markazi (0,-235), to'g'ri qismlar ±90, radius 42
 const RACE = { cps: [[0, -193], [132, -235], [0, -277], [-132, -235]], r: 11, lapCoins: 15, maxLaps: 10, pb: 25, record: 200 };
 const PIECES = { wall: { name: 'Devor', price: 15 }, floor: { name: 'Pol', price: 10 }, ceiling: { name: 'Shift', price: 10 }, door: { name: 'Eshik', price: 25 }, window: { name: 'Deraza', price: 20 }, roof: { name: 'Tom', price: 30 }, stairs: { name: 'Zinapoya', price: 35 }, column: { name: 'Ustun', price: 12 }, balcony: { name: 'Balkon', price: 40 }, garage: { name: 'Garaj', price: 120 }, yardwall: { name: 'Hovli devori', price: 12 } };
 const MAX_PIECES = 200;
-const ROOMS = [{ k: 'living', name: 'Mehmonxona', icon: '🛋️' }, { k: 'bed', name: 'Yotoqxona', icon: '🛏️' }, { k: 'kitchen', name: 'Oshxona', icon: '🍳' }, { k: 'bath', name: 'Hammom', icon: '🛁' }];
+const ROOMS = [{ k: 'living', name: 'Mehmonxona', icon: '🛋️' }, { k: 'bed', name: 'Yotoqxona', icon: '🛏️' }, { k: 'kitchen', name: 'Oshxona', icon: '🍳' }, { k: 'bath', name: 'Hammom', icon: '🛁' }, { k: 'study', name: 'Kabinet', icon: '📚', fl: 2 }, { k: 'kids', name: 'Bolalar xonasi', icon: '🧸', fl: 2 }, { k: 'gym', name: 'Sport zali', icon: '🏋️', fl: 3 }, { k: 'terrace', name: 'Terrasa', icon: '🌇', fl: 3 }];
+const roomMax = p => (p?.house?.style === 'palace' ? 8 : 4 + 2 * ((p?.house?.level || 1) - 1));
+// hayvonlar, dron, hovli kengaytirish, yer birlashtirish
+const PETS = { dog: { name: 'Mars iti', icon: '🐕', price: 3500, about: 'Sodiq Mars iti — orqangizdan yuguradi, uyingizda yashaydi.' }, robocat: { name: 'Robot-mushuk', icon: '🐈', price: 4800, about: 'Ko‘zlari yonib turadigan aqlli robot-mushuk.' } };
+const DRONE = { name: 'Dron «Burgut»', icon: '🛸', price: 6000, range: 160, about: 'Shahar ustidan va uyingiz ichida uchib ko‘ring, havodan surat oling.' };
+const YARD_UP = [{ cap: 40 }, { cap: 60, price: 2500 }, { cap: 80, price: 6000 }];
+const MERGE_FEE = 2000;
+// ovqat va energiya (yengil: faqat eslatma va tezlik biroz pasayadi, to'q bo'lsa ishdan +10%)
+const FOOD = { choy: { name: 'Mars choyi', icon: '🍵', price: 20, en: 20 }, kofe: { name: 'Kofe', icon: '☕', price: 35, en: 35 }, energ: { name: 'Mars energetigi', icon: '⚡', price: 60, en: 60 },
+  sendvich: { name: 'Sendvich', icon: '🥪', price: 40, hun: 35 }, pizza: { name: 'Pitsa', icon: '🍕', price: 70, hun: 55 }, osh: { name: 'Mars oshi', icon: '🍛', price: 90, hun: 75, en: 10 } };
+const CAFES = [[12, -12], [-12, -12], [258, 40], [222, 40]];
+const GUARD = { price: 6000, max: 4, half: 13.5 }; // uy qorovullari
+const SNOW = true; // Marsda qor (qish)
+const SLED = { top: [-100, 282], speed: 26 }; // chana tepaligi (shimolda)
+const VIT = { hunMin: 0.4, enMin: 0.3, jobEn: 3, cook: 45, rest: 60, cd: 240000, bonus: 0.1, low: 15 };
+// shahar transporti (botlar haydaydi)
+const TAXI = { base: 30, perM: 0.25, speed: 22 }, BUS_FARE = 10;
+// sovg'a (buyum/kiyim) — kuniga 5 ta
+const GIFT_ITEMS_DAY = 5;
 const VCOLORS = ['#c0443a', '#e8a060', '#f0c46b', '#efe6da', '#2b2b33', '#5d7dbb', '#3f8f6b', '#9a6bd1'];
 // Ish joylari (Biznes tumani binolari old tomoni, Ish markazi, issiqxonalar)
 const PLACES = { service: { name: 'Avto servis', x: 213, z: 96 }, company: { name: 'Qurilish kompaniyasi', x: 250, z: 96 }, studio: { name: 'Dizayn studiyasi', x: 213, z: 148 }, jobs: { name: 'Ish markazi', x: 22 * 0.62, z: 22 * 0.62 }, bazaar: { name: 'Ferma bozori', x: -199, z: -40 }, bank: { name: 'PlayRell Bank', x: 246, z: 148 } };
@@ -73,7 +91,7 @@ const EVENTS = [
 const EV_SLOT = 1800, EV_LEN = 900, EV_PAY = 5;
 const CATALOG = {
   houses: { dome: { name: 'Kichik uy', price: 400 }, module: { name: 'Zamonaviy uy', price: 700 }, duplex: { name: 'Ikki qavatli uy', price: 1100 }, villa: { name: 'Villa', price: 1800 }, tower: { name: 'Futuristik uy', price: 1500 }, mansion: { name: 'Katta saroy', price: 5000 }, custom: { name: 'Erkin qurilish', price: 0, free: true }, palace: { name: 'Mars saroyi', price: 0, owner_only: true } },
-  pieces: PIECES, max_pieces: MAX_PIECES, districts: DISTRICTS, plot_area: PLOT * PLOT, race: RACE, rooms: ROOMS, vcolors: VCOLORS, places: PLACES, greenhouses: GREENHOUSES,
+  pieces: PIECES, max_pieces: MAX_PIECES, districts: DISTRICTS, plot_area: PLOT * PLOT, race: RACE, rooms: ROOMS, pets: PETS, drone: DRONE, yard_up: YARD_UP, merge_fee: MERGE_FEE, food: FOOD, guard: GUARD, snow: SNOW, sled: SLED, cafes: CAFES, vit: VIT, taxi: TAXI, bus_fare: BUS_FARE, stops: STOPS, gift_day: GIFT_ITEMS_DAY, vcolors: VCOLORS, places: PLACES, greenhouses: GREENHOUSES,
   jobs: JOBS, job_lv: JOB_LV, seeds: SEEDS, farm: FARM, events: EVENTS, ev_slot: EV_SLOT, ev_len: EV_LEN, ev_pay: EV_PAY,
   furniture: {
     sofa: { name: 'Divan', price: 150, sec: 'mebel', room: 'living' }, tv: { name: 'Televizor', price: 200, sec: 'mebel', room: 'living' }, table: { name: 'Stol', price: 80, sec: 'mebel', room: 'living' }, shelf: { name: 'Javon', price: 70, sec: 'mebel', room: 'living' },
@@ -137,6 +155,11 @@ const ECON = { cap: 15000, loanCut: 0.5, loanMin: 500, loanMax: 3000, fee: 0.05,
 const LOAN_LIMIT = 2; // birinchi kredit + to'langach yana bitta
 const loanMaxOf = l => Math.min(ECON.loanMax, ECON.loanMin + 250 * (l - 1));
 const GARAGE = { base: 2, exp: [400, 900, 1800, 3500], kit: 45, kitHp: 50, wearM: 300, decals: { none: { name: 'Oddiy', price: 0 }, stripe: { name: 'Poyga chizig‘i', price: 120 }, twin: { name: 'Qo‘sh chiziq', price: 160 }, flame: { name: 'Olov naqshi', price: 220 }, gold: { name: 'Oltin bezak', price: 400 } } };
+// narxlar qimmatroq: uylar, transport va buyumlar tez olinib qolmasin
+{ const r10 = v => Math.max(10, Math.round(v / 10) * 10);
+  for (const [g, k] of Object.entries({ houses: 5, vehicles: 5, furniture: 3, exterior: 3, wear: 3, pieces: 2 })) for (const it of Object.values(CATALOG[g] || {})) if (it.price) it.price = r10(it.price * k);
+  GARAGE.exp = GARAGE.exp.map(v => v * 2); for (const D of Object.values(GARAGE.decals)) D.price *= 2; CATALOG.repaint *= 2;
+  for (const T of FARM.tech) if (T.price) T.price *= 2; }
 const RACE2 = { laps: 2, max: 8, lobbyMs: 15000, countMs: 5000, runMs: 300000, tailMs: 60000, pay: [120, 70, 40], xp: [80, 60, 45], xpRest: 30, week: [600, 350, 200], champ: [1500, 900, 500], pts: [10, 6, 4], ptsRest: 1 };
 const POIS = [
   ['hub', 'Markaziy maydon', 0, 0, 30], ['lux', 'Hashamat tumani', 200, -90, 45], ['green', 'Yashil vodiy', -200, -90, 45], ['biz', 'Biznes tumani', 200, 90, 45], ['social', 'Ijtimoiy markaz', -200, 90, 45],
@@ -295,10 +318,21 @@ export class MarsWorld {
   plotPub(id) {
     const p = this.plots[id] || {}, L = LAYOUT[id];
     const out = { id, x: L.x, z: L.z, price: L.price, no: L.no, d: L.d };
-    if (p.owner) Object.assign(out, { owner: p.owner, oname: p.oname || '', house: p.house || null, yard: p.yard || [], access: p.access || 'all', sale: p.sale || 0, build: p.house?.style === 'custom' ? (p.build || []) : undefined });
+    if (p.owner) Object.assign(out, { owner: p.owner, oname: p.oname || '', house: p.house || null, yard: p.yard || [], access: p.access || 'all', sale: p.sale || 0, build: p.house?.style === 'custom' ? (p.build || []) : undefined, pets: p.pets?.length ? p.pets : undefined, yx: p.yx || 0, mg: p.mg?.length ? p.mg : undefined, mt: p.mt || undefined, guards: p.guards || undefined });
     return out;
   }
   savePlot(id) { this.storage.put('plot:' + id, this.plots[id]); }
+  // qorovul: begona o'yinchini uy hududiga kiritmaydi
+  guardBlock(c, d, x, z) {
+    if (c.owner || c.npc) return null;
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL), id = `p${i}_${j}`, L = LAYOUT[id]; if (!L) return null;
+    if (Math.abs(x - L.x) > GUARD.half || Math.abs(z - L.z) > GUARD.half) return null;
+    let p = this.plots[id]; if (!p?.owner) return null; const mid = p.mt || id; p = this.plots[mid] || p;
+    if (!p.guards || p.owner === d.id || (d.friends || []).includes(p.owner)) return null;
+    const st = c.job && c.job.steps[c.job.i]; if (st && Math.abs(st.x - L.x) < 15 && Math.abs(st.z - L.z) < 15) return null;
+    const dx = x - L.x, dz = z - L.z, o = GUARD.half + 1.2;
+    return Math.abs(dx) > Math.abs(dz) ? [L.x + Math.sign(dx || 1) * o, z] : [x, L.z + Math.sign(dz || 1) * o];
+  }
   event(text) { this.events.push({ text, at: Math.floor(Date.now() / 1000) }); this.events = this.events.slice(-25); this.storage.put('events', this.events); }
   // Poyga: davra serverda, mv kelganda nazorat nuqtalari bo'yicha hisoblanadi
   raceStep(c, d) {
@@ -336,6 +370,26 @@ export class MarsWorld {
   savePlayer(d) { this.players.set(d.id, d); this.storage.put('player:' + d.id, d); }
   plotChanged(id) { this.savePlot(id); this.bcast({ t: 'plot', plot: this.plotPub(id) }); }
   ownedBy(pid) { return Object.keys(this.plots).filter(id => this.plots[id].owner === pid); }
+  plotGrp(id) { return [id, ...(this.plots[id]?.mg || [])]; }
+  yardCap(p) { return (YARD_UP[p.yx || 0] || YARD_UP[0]).cap + (p.mg?.length ? 40 : 0); }
+  yardB(id) { const b = [-12, 12, -12, 12], A = LAYOUT[id]; for (const g of this.plots[id]?.mg || []) { const B = LAYOUT[g]; if (!B) continue; const dx = B.x - A.x, dz = B.z - A.z; b[0] = Math.min(b[0], dx - 12); b[1] = Math.max(b[1], dx + 12); b[2] = Math.min(b[2], dz - 12); b[3] = Math.max(b[3], dz + 12); } return b; }
+  // uy hayvonlari: orqangizdan yurmayotganlari asosiy uyingizda yashaydi
+  syncPets(d) {
+    const home = (d.pets || []).filter(k => k !== d.pet); let put = false;
+    for (const id of this.ownedBy(d.id)) {
+      const p = this.plots[id], want = !put && p.house && home.length ? home : null; if (want) put = true;
+      if (JSON.stringify(p.pets || null) !== JSON.stringify(want)) { if (want) p.pets = want; else delete p.pets; this.plotChanged(id); }
+    }
+  }
+  // yer egasini almashtirish (birlashtirilgan yerlar birga o'tadi)
+  xferPlots(id, sd, d) {
+    const p = this.plots[id];
+    for (const it of p.items || []) { sd.inv[it[0]] = (sd.inv[it[0]] || 1) - 1; d.inv[it[0]] = (d.inv[it[0]] || 0) + 1; }
+    for (const e of p.yard || []) { sd.inv[e[0]] = (sd.inv[e[0]] || 1) - 1; d.inv[e[0]] = (d.inv[e[0]] || 0) + 1; }
+    for (const k of Object.keys(sd.inv)) if (sd.inv[k] <= 0) delete sd.inv[k];
+    for (const g of this.plotGrp(id)) { const q = this.plots[g]; q.owner = d.id; q.oname = d.name; delete q.sale; delete q.pets; q.since = Math.floor(Date.now() / 1000); this.plotChanged(g); }
+    this.syncPets(sd); this.syncPets(d);
+  }
   freeCount(d, item) {
     let used = 0;
     for (const id of this.ownedBy(d.id)) { const p = this.plots[id]; used += (p.items || []).filter(i => i[0] === item).length + (p.yard || []).filter(e => e[0] === item).length; }
@@ -359,9 +413,9 @@ export class MarsWorld {
       job: j && { k: j.k, i: j.i, n: j.steps.length, x: st.x, z: st.z, act: st.act, hold: st.hold, r: st.r, veh: !!st.veh, label: st.label || '', quiz: st.quiz ? j.order : null, reward: j.reward },
       lv: lvlOf(d.xp), xp: d.xp || 0, q: this.qDoc(d), loan: d.loan || null, loanMax: loanMaxOf(lvlOf(d.xp).l), loanN: d.loanN || 0, loanLim: LOAN_LIMIT, owe: this.debtList(d.owe), lent: this.debtList(d.lent),
       gslots: this.gslots(d), vcount: this.vehCount(d), gx: d.gx || 0, kits: d.kits || 0, vhp: d.vhp || {}, vdec: d.vdec || {}, seen: d.seen || [], earned: d.eDay === today() ? (d.earned || 0) : 0,
-      wins: d.wins || 0, rs: c.rsid || null, hold: Math.max(0, Math.ceil(((d.hold || 0) - Date.now()) / 60000)) };
+      wins: d.wins || 0, pets: d.pets || [], pet: d.pet || '', drone: !!d.drone, hun: Math.round(d.hun ?? 100), en: Math.round(d.en ?? 100), npc: c.npc?.k || '', tut: d.tut || 0, giftN: d.giDay === today() ? (d.giN || 0) : 0, rs: c.rsid || null, hold: Math.max(0, Math.ceil(((d.hold || 0) - Date.now()) / 60000)) };
   }
-  pinfo(c) { const v = c.v || ''; return { id: c.pid, name: (c.owner ? '👑 ' : '') + c.doc.name, av: c.doc.av, v, vc: v ? (c.doc.vcol || {})[v] || '' : '', vd: v ? (c.doc.vdec || {})[v] || '' : '', ride: c.ride || '', o: c.owner ? 1 : 0, lv: lvlOf(c.doc.xp).l }; }
+  pinfo(c) { const v = c.v || (c.npc ? c.npc.k : ''); return { id: c.pid, name: (c.owner ? '👑 ' : '') + c.doc.name, av: c.doc.av, v, vc: v ? (c.doc.vcol || {})[v] || '' : '', vd: v ? (c.doc.vdec || {})[v] || '' : '', ride: c.ride || '', o: c.owner ? 1 : 0, lv: lvlOf(c.doc.xp).l, pet: c.doc.pet || '' }; }
   debtList(o) { const r = {}; for (const [k, v] of Object.entries(o || {})) if (v > 0) r[k] = [v, this.players.get(k)?.name || 'Do‘st']; return r; }
   // ---- iqtisod: daromad (kunlik limit, kredit 50%), tarix, shubhali faollik
   led(d, n, why) { n = Math.round(n); if (!n || this.owners.has(d.id)) return; d.led = [...(d.led || []).slice(-59), [Math.floor(Date.now() / 1000), n, why]]; this.ledX.set(d.id, (this.ledX.get(d.id) || 0) + n); }
@@ -429,7 +483,7 @@ export class MarsWorld {
   // ---- savdo (foydalanuvchilar o'rtasida)
   lstLabel(l) { const cat = CATALOG; return (l.k === 'veh' ? cat.vehicles[l.w] : l.k === 'wear' ? cat.wear[l.w] : (cat.furniture[l.w] || cat.exterior[l.w]))?.name || '?'; }
   floorOf(k, w) { const cat = CATALOG; const it = k === 'veh' ? cat.vehicles[w] : k === 'wear' ? cat.wear[w] : (cat.furniture[w] || cat.exterior[w]); return Math.max(1, Math.round((it?.price || 0) * 0.25)); }
-  plotFloor(id) { const p = this.plots[id]; return Math.max(1, Math.round(LAYOUT[id].price * 0.3 + (p.house ? (CATALOG.houses[p.house.style]?.price || 0) * 0.3 : 0))); }
+  plotFloor(id) { const p = this.plots[id]; return Math.max(1, Math.round(LAYOUT[id].price * 0.3 + (p.house ? (CATALOG.houses[p.house.style]?.price || 0) * 0.3 : 0) + (p.mg || []).reduce((a, g) => a + (LAYOUT[g]?.price || 0) * 0.3, 0))); }
   hist(e) { this.histlog = [...this.histlog.slice(-299), e]; this.storage.put('hist', this.histlog); }
   lstReturn(d, L) {
     if (L.k === 'item') d.inv[L.w] = (d.inv[L.w] || 0) + 1;
@@ -561,7 +615,7 @@ export class MarsWorld {
       steps = [{ x: P.x, z: P.z, act: '🔍 Diagnostika', hold: 2000, r: 9, label: 'Avto servis' }, { x: P.x, z: P.z, act: '🔧 Ta’mirlash', hold: 3000, r: 9, label: 'Avto servis' }, { x: P.x, z: P.z, act: '🛢️ Moy almashtirish', hold: 2000, r: 9, label: 'Avto servis' }];
       base = 38;
     } else if (k === 'designer') {
-      const P = PLACES.studio, room = pick(ROOMS), n = lv >= 5 ? 4 : 3, F = CATALOG.furniture;
+      const P = PLACES.studio, room = pick(ROOMS.slice(0, 4)), n = lv >= 5 ? 4 : 3, F = CATALOG.furniture;
       const good = Object.keys(F).filter(f => F[f].room === room.k).sort(() => Math.random() - 0.5).slice(0, n);
       const bad = Object.keys(F).filter(f => F[f].room && F[f].room !== room.k).sort(() => Math.random() - 0.5).slice(0, 8 - n + (lv >= 5 ? 2 : 0));
       const moods = [['calm', 'tinch va sokin'], ['warm', 'iliq va qulay'], ['fresh', 'yangi va tabiiy'], ['lux', 'hashamatli']], mood = pick(moods);
@@ -598,6 +652,15 @@ export class MarsWorld {
     }
   }
   async eventTick() {
+    for (const c of this.online.values()) {
+      const d = c.doc, h0 = Math.round(d.hun ?? 100), e0 = Math.round(d.en ?? 100);
+      d.hun = Math.max(0, (d.hun ?? 100) - VIT.hunMin); d.en = Math.max(0, (d.en ?? 100) - VIT.enMin);
+      const h = Math.round(d.hun), e = Math.round(d.en);
+      if (h !== h0 || e !== e0) this.send(c, { t: 'vit', h, e });
+      if ((h0 > 30 && h <= 30) || (h0 > 10 && h <= 10)) this.toast(c, '🍽️ Qorningiz ochdi — kafe yoki uyingiz oshxonasida ovqatlaning.', false);
+      if ((e0 > 30 && e <= 30) || (e0 > 10 && e <= 10)) this.toast(c, '⚡ Energiya kamaydi — kofe iching yoki uyda dam oling.', false);
+      if (c.npc && Date.now() - c.npc.t > 6 * 60000) c.npc = null;
+    }
     const E = this.evNow();
     if (this.evRun && (this.evRun.slot !== E.slot || !E.active)) { const r = this.evRun; this.evRun = null; await this.evSettle(r); }
     if (!E.active) return;
@@ -635,7 +698,7 @@ export class MarsWorld {
         if (c.house) { if (!houses.has(c.house)) houses.set(c.house, []); houses.get(c.house).push(c); }
       }
       const snap = []; for (const c of this.online.values()) if (!c.house) { if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) { c.x = SPAWN[0]; c.z = SPAWN[1]; } snap.push([c.pid, +c.x.toFixed(2), +c.z.toFixed(2), +(c.ry || 0).toFixed(2), c.v || '', c.a, c.ride || '', c.seat || 0]); }
-      const s = JSON.stringify({ t: 's', p: snap });
+      const s = JSON.stringify({ t: 's', p: snap, on: this.online.size });
       for (const c of this.online.values()) this.sendRaw(c, s);
       for (const list of houses.values()) { const hs = JSON.stringify({ t: 'hs', p: list.map(o => [o.pid, +(o.rx || 0).toFixed(2), +(o.rz || 5).toFixed(2), +(o.rry || 0).toFixed(2), o.rroom || 0, o.ra || 0]) }); for (const o of list) this.sendRaw(o, hs); }
       if (Date.now() - this.evT > 60000) { this.evT = Date.now(); this.eventTick().catch(e => console.log('ev', e?.message)); this.checkWeek().catch(e => console.log('wk', e?.message)); }
@@ -722,7 +785,7 @@ export class MarsWorld {
   enterHouse(c, id) {
     const p = this.plots[id]; c.house = id; c.rx = 0; c.rz = 5.2; c.rroom = 0; c.rry = Math.PI;
     if (c.v) { c.v = null; this.dropPassengers(c); this.bcast({ t: 'pupd', ...this.pinfo(c) }); }
-    return this.send(c, { t: 'interior', plot: id, items: p.items || [], owner: p.owner, oname: p.oname || '', house: p.house, mine: p.owner === c.doc.id, access: p.access || 'all' });
+    return this.send(c, { t: 'interior', plot: id, items: p.items || [], owner: p.owner, oname: p.oname || '', house: p.house, mine: p.owner === c.doc.id, access: p.access || 'all', pets: p.pets || [], rooms: roomMax(p) });
   }
   houseItems(id) { const p = this.plots[id], s = JSON.stringify({ t: 'items', plot: id, items: p.items || [] }); for (const o of this.online.values()) if (o.house === id) this.sendRaw(o, s); }
   notifyFriends(c) { for (const f of c.doc.friends) { const o = this.online.get(f); if (o) this.send(o, this.me(o)); } }
@@ -754,10 +817,12 @@ export class MarsWorld {
         const x = Number(m.x), z = Number(m.z); if (!Number.isFinite(x) || !Number.isFinite(z)) return;
         const now = Date.now(), dt = Math.min(2, (now - c.t) / 1000);
         if (c.grid && Math.hypot(x - c.grid[0], z - c.grid[1]) > 4) { c.t = now; return this.send(c, { t: 'pos', x: c.grid[0], z: c.grid[1] }); }
-        let v = m.v || null; if (v && (!d.veh.includes(v) || !cat.vehicles[v])) v = null;
-        const sp = v ? vSpeed(d, v) : cat.walk_speed;
+        let v = m.v || null; const sled = v === 'sled' && SNOW; if (v && !sled && (!d.veh.includes(v) || !cat.vehicles[v])) v = null;
+        if (c.npc) v = null;
+        const sp = c.npc ? 26 : sled ? SLED.speed : v ? vSpeed(d, v) : cat.walk_speed;
         if (Math.hypot(x - c.x, z - c.z) > sp * dt * 1.6 + 2.5 || Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) { c.t = now; return this.send(c, { t: 'pos', x: c.x, z: c.z }); }
-        if (v) { c.vd = (c.vd || 0) + Math.hypot(x - c.x, z - c.z); if (c.vd >= GARAGE.wearM) { c.vd -= GARAGE.wearM; d.vhp = d.vhp || {}; const hp = Math.max(0, (d.vhp[v] ?? 100) - 1); d.vhp[v] = hp; this.savePlayer(d); if (hp % 5 === 0) this.send(c, this.me(c)); if (hp === 30) this.toast(c, '🔧 Mashina eskirdi va sekinlashdi. Garajda yoki Avto servisda ta’mirlang.', false); } }
+        { const gb = this.guardBlock(c, d, x, z); if (gb) { c.x = gb[0]; c.z = gb[1]; c.t = now; if (!c.gT || now - c.gT > 4000) { c.gT = now; this.toast(c, '🛡️ Qorovul: “To‘xtang! Bu xususiy hudud — faqat egasi va do‘stlari kiradi.”', false); } return this.send(c, { t: 'pos', x: gb[0], z: gb[1], guard: 1 }); } }
+        if (v && !sled) { c.vd = (c.vd || 0) + Math.hypot(x - c.x, z - c.z); if (c.vd >= GARAGE.wearM) { c.vd -= GARAGE.wearM; d.vhp = d.vhp || {}; const hp = Math.max(0, (d.vhp[v] ?? 100) - 1); d.vhp[v] = hp; this.savePlayer(d); if (hp % 5 === 0) this.send(c, this.me(c)); if (hp === 30) this.toast(c, '🔧 Mashina eskirdi va sekinlashdi. Garajda yoki Avto servisda ta’mirlang.', false); } }
         c.x = x; c.z = z; c.t = now; c.ry = ((Number(m.ry) || 0) % (Math.PI * 2)); c.a = m.a ? 1 : 0;
         if (!c.expT || now - c.expT > 1500) { c.expT = now; this.explore(c, d); }
         if (v !== c.v) { c.v = v; if (!v) this.dropPassengers(c); this.bcast({ t: 'pupd', ...this.pinfo(c) }); }
@@ -767,6 +832,7 @@ export class MarsWorld {
       case 'tp': {
         const to = String(m.to || ''); let x = null, z = null;
         if (to === 'hub') [x, z] = SPAWN;
+        else if (to === 'sled' && SNOW) [x, z] = SLED.top;
         else if (to.startsWith('d:') && DISTRICTS[to.slice(2)]) [x, z] = DISTRICTS[to.slice(2)].tp;
         else if (to.startsWith('shop:') && SHOPS[to.slice(5)]) { const s = SHOPS[to.slice(5)]; x = s.x * 0.55; z = s.z * 0.55; }
         else if (to.startsWith('plot:') && LAYOUT[to.slice(5)]) { const L = LAYOUT[to.slice(5)]; x = L.x; z = L.z + PLOT / 2 + 3; }
@@ -846,20 +912,18 @@ export class MarsWorld {
           const p = this.plots[id], seller = p.owner, ask = p.sale || 0;
           if (!ask) return this.toast(c, 'Bu yer allaqachon sotilgan.', false);
           if (seller === d.id) return this.toast(c, 'Bu yer o‘zingizniki.', false);
-          if (this.ownedBy(d.id).length >= 3) return this.toast(c, 'Bir kishi ko‘pi bilan 3 ta yerga ega bo‘la oladi.', false);
+          if (p.mt) return this.toast(c, 'Bu yer boshqa yer bilan birlashtirilgan.', false);
+          if (this.ownedBy(d.id).length + this.plotGrp(id).length > 3) return this.toast(c, 'Bir kishi ko‘pi bilan 3 ta yerga ega bo‘la oladi.', false);
           if (int(m.price) !== ask) return this.toast(c, 'Narx o‘zgardi. Qayta ko‘ring.', false);
           if (d.coins < ask) return this.toast(c, 'Tanga yetmaydi.', false);
           const sd = await this.getPlayer(seller);
           // kutish paytida boshqa xaridor ulgurgan bo'lishi mumkin — qayta tekshiramiz
           if (!sd || p.owner !== seller || p.sale !== ask) return this.toast(c, 'Bu yer endi sotuvda emas.', false);
-          if (d.coins < ask || this.ownedBy(d.id).length >= 3) return;
+          if (d.coins < ask || this.ownedBy(d.id).length + this.plotGrp(id).length > 3) return;
           d.coins -= ask; { const fee = Math.ceil(ask * ECON.fee), sb = sd.coins; this.earn(sd, ask - fee, 'sale'); this.led(sd, sd.coins - sb, 'sale'); }
-          this.hist([Math.floor(Date.now() / 1000), d.id, d.name, sd.id, sd.name, (p.house ? 'Uy “' + p.house.name + '” va ' : '') + `№${LAYOUT[id].no} yer`, ask]);
-          for (const it of p.items || []) { sd.inv[it[0]] = (sd.inv[it[0]] || 1) - 1; d.inv[it[0]] = (d.inv[it[0]] || 0) + 1; }
-          for (const e of p.yard || []) { sd.inv[e[0]] = (sd.inv[e[0]] || 1) - 1; d.inv[e[0]] = (d.inv[e[0]] || 0) + 1; }
-          for (const k of Object.keys(sd.inv)) if (sd.inv[k] <= 0) delete sd.inv[k];
-          p.owner = d.id; p.oname = d.name; delete p.sale; p.since = Math.floor(Date.now() / 1000);
-          this.savePlayer(d); this.savePlayer(sd); this.plotChanged(id); this.send(c, this.me(c));
+          this.hist([Math.floor(Date.now() / 1000), d.id, d.name, sd.id, sd.name, (p.house ? 'Uy “' + p.house.name + '” va ' : '') + `№${LAYOUT[id].no} yer` + (p.mg?.length ? ' (birlashtirilgan katta yer)' : ''), ask]);
+          this.xferPlots(id, sd, d);
+          this.savePlayer(d); this.savePlayer(sd); this.send(c, this.me(c));
           const so = this.online.get(seller); if (so) { if (so.owner) sd.coins = OWNER_COINS; this.send(so, this.me(so)); this.toast(so, `Yeringiz №${LAYOUT[id].no} sotildi: +${ask} tanga (${d.name})`); }
           this.event(`🏷️ ${d.name} №${LAYOUT[id].no} yerni ${sd.name} dan sotib oldi`);
           return this.toast(c, 'Tabriklaymiz! Endi bu yer sizniki.');
@@ -876,6 +940,7 @@ export class MarsWorld {
         const id = String(m.plot), p = this.plots[id], price = int(m.price);
         if (!p || p.owner !== d.id) return;
         if (p.house?.style === 'palace') return this.toast(c, 'Mars saroyini sotib bo‘lmaydi.', false);
+        if (p.mt) return this.toast(c, `Bu yer №${LAYOUT[p.mt].no} bilan birlashtirilgan — o‘sha asosiy yerni soting (ikkalasi birga sotiladi).`, false);
         { const fl = this.plotFloor(id); if (!(price >= fl && price <= 10000000)) return this.toast(c, `Narx ${fl} dan 10 000 000 gacha bo‘lsin (firibgarlikdan himoya).`, false); }
         p.sale = price; this.plotChanged(id);
         this.event(`💰 №${LAYOUT[id].no} yer sotuvga qo‘yildi: ${price} tanga`);
@@ -894,7 +959,7 @@ export class MarsWorld {
       }
       case 'race_join': {
         if (c.house) return;
-        if (!c.v) return this.toast(c, 'Poygada transportda qatnashasiz. Avval pastdagi 🚗 tugmasi bilan transportga o‘tiring.', false);
+        if (!c.v || c.v === 'sled') return this.toast(c, 'Poygada transportda qatnashasiz. Avval pastdagi 🚗 tugmasi bilan transportga o‘tiring.', false);
         const mode = m.mode === 'friends' ? 'friends' : 'normal'; let S = null;
         if (m.id) {
           S = this.rs.get(String(m.id));
@@ -955,7 +1020,7 @@ export class MarsWorld {
         const prev = p.house || {};
         p.house = { style, color: color(m.color, prev.color || '#e8a060'), name: clean(m.name, 24) || prev.name || d.name + ' uyi', level: style === 'palace' ? 3 : (prev.level || 1) };
         this.gainXp(c, d, prev.style ? 30 : 100);
-        this.savePlayer(d); this.plotChanged(id); this.send(c, this.me(c));
+        this.savePlayer(d); this.plotChanged(id); if (!prev.style) this.syncPets(d); this.send(c, this.me(c));
         if (!prev.style) this.event(`🏠 ${d.name} “${p.house.name}” uyini qurdi`);
         return this.toast(c, style === 'custom' ? 'Erkin qurilish yoqildi! “🧱 Quruvchi” tugmasini bosing.' : 'Uy qurildi!');
       }
@@ -974,7 +1039,7 @@ export class MarsWorld {
         if (d.coins < price) return this.toast(c, 'Tanga yetmaydi.', false);
         d.coins -= price; p.house.level = lvl + 1; this.gainXp(c, d, 60);
         this.savePlayer(d); this.plotChanged(id); this.send(c, this.me(c));
-        return this.toast(c, `Uy ${lvl + 1}-darajaga ko‘tarildi!`);
+        return this.toast(c, `🏗️ Uy ${lvl + 1} qavatli bo‘ldi! Ichkarida yangi xonalar ochildi.`);
       }
       case 'buy': {
         const kind = m.kind, item = m.item, n = Math.max(1, Math.min(20, int(m.n) || 1));
@@ -991,6 +1056,20 @@ export class MarsWorld {
           d.coins -= w.price; d.wear.push(item); d.av = { ...(d.av || {}), [w.slot]: item };
           this.savePlayer(d); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
           return this.toast(c, w.name + ' sotib olindi va kiyildi!');
+        }
+        if (kind === 'pet') {
+          const P = PETS[item]; if (!P) return; d.pets = d.pets || [];
+          if (d.pets.includes(item)) return this.toast(c, 'Bu hayvon sizda bor.', false);
+          if (d.coins < P.price) return this.toast(c, 'Tanga yetmaydi.', false);
+          d.coins -= P.price; d.pets.push(item); d.pet = item; this.syncPets(d);
+          this.savePlayer(d); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
+          return this.toast(c, `${P.icon} ${P.name} endi sizniki! U orqangizdan yuradi.`);
+        }
+        if (kind === 'drone') {
+          if (d.drone) return this.toast(c, 'Dron sizda bor.', false);
+          if (d.coins < DRONE.price) return this.toast(c, 'Tanga yetmaydi.', false);
+          d.coins -= DRONE.price; d.drone = 1; this.savePlayer(d); this.send(c, this.me(c));
+          return this.toast(c, '🛸 Dron sotib olindi! Pastdagi 🛸 tugmasi bilan uchiring.');
         }
         if (kind === 'seed') {
           const sd = SEEDS[item]; if (!sd) return; const price = sd.price * n;
@@ -1063,7 +1142,7 @@ export class MarsWorld {
       }
       case 'rmv': {
         if (!c.house) return; const x = Number(m.x), z = Number(m.z); if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-        c.rx = Math.max(-7, Math.min(7, x)); c.rz = Math.max(-7, Math.min(7, z)); c.rry = Number(m.ry) || 0; c.rroom = Math.max(0, Math.min(3, int(m.room) || 0)); c.ra = m.a ? 1 : 0;
+        c.rx = Math.max(-7, Math.min(7, x)); c.rz = Math.max(-7, Math.min(7, z)); c.rry = Number(m.ry) || 0; c.rroom = Math.max(0, Math.min(7, int(m.room) || 0)); c.ra = m.a ? 1 : 0;
         return;
       }
       case 'leave_house': {
@@ -1074,7 +1153,7 @@ export class MarsWorld {
       case 'place': {
         const p = c.house && this.plots[c.house], item = m.item;
         if (!p || p.owner !== d.id || !cat.furniture[item]) return;
-        const cx = int(m.cx), cz = int(m.cz), r = ((int(m.r) || 0) % 4 + 4) % 4, room = Math.max(0, Math.min(3, int(m.room) || 0));
+        const cx = int(m.cx), cz = int(m.cz), r = ((int(m.r) || 0) % 4 + 4) % 4, room = Math.max(0, Math.min(roomMax(p) - 1, int(m.room) || 0));
         p.items = p.items || [];
         if (!(cx >= 0 && cx < ROOM_CELLS && cz >= 0 && cz < ROOM_CELLS) || p.items.filter(i => (i[4] || 0) === room).length >= ROOM_MAX) return;
         if (p.items.some(i => i[1] === cx && i[2] === cz && (i[4] || 0) === room)) return this.toast(c, 'Bu joy band.', false);
@@ -1084,7 +1163,7 @@ export class MarsWorld {
       }
       case 'unplace': case 'rotate': case 'fmove': {
         const p = c.house && this.plots[c.house]; if (!p || p.owner !== d.id) return;
-        const cx = int(m.cx), cz = int(m.cz), room = Math.max(0, Math.min(3, int(m.room) || 0)), i = (p.items || []).findIndex(it => it[1] === cx && it[2] === cz && (it[4] || 0) === room);
+        const cx = int(m.cx), cz = int(m.cz), room = Math.max(0, Math.min(roomMax(p) - 1, int(m.room) || 0)), i = (p.items || []).findIndex(it => it[1] === cx && it[2] === cz && (it[4] || 0) === room);
         if (i < 0) return;
         if (t === 'unplace') p.items.splice(i, 1);
         else if (t === 'rotate') p.items[i][3] = (p.items[i][3] + 1) % 4;
@@ -1099,10 +1178,10 @@ export class MarsWorld {
         const id = String(m.plot), p = this.plots[id]; if (!p || p.owner !== d.id) return;
         p.yard = p.yard || [];
         const num = (v, a, b) => { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.max(a, Math.min(b, n)) * 4) / 4 : null; };
-        const x = num(m.x, -12, 12), z = num(m.z, -12, 12), r = ((int(m.r) || 0) % 8 + 8) % 8;
+        const YB = this.yardB(id), x = num(m.x, YB[0], YB[1]), z = num(m.z, YB[2], YB[3]), r = ((int(m.r) || 0) % 8 + 8) % 8;
         if (t === 'yard_add') {
           const k = String(m.k); if (!cat.exterior[k] || x === null || z === null) return;
-          if (p.yard.length >= YARD_MAX) return this.toast(c, `Hovliga ko‘pi bilan ${YARD_MAX} ta buyum.`, false);
+          if (p.yard.length >= this.yardCap(p)) return this.toast(c, `Hovliga ko‘pi bilan ${this.yardCap(p)} ta buyum. Hovlini kengaytirish mumkin.`, false);
           if (this.freeCount(d, k) <= 0) return this.toast(c, 'Avval Mars Marketdan sotib oling.', false);
           p.yard.push([k, x, z, r]); this.placeXp(c, d);
         } else {
@@ -1138,7 +1217,7 @@ export class MarsWorld {
       case 'job_step': {
         const j = c.job; if (!j) return; const st = j.steps[j.i], now = Date.now();
         if (Math.hypot(c.x - st.x, c.z - st.z) > st.r + 2) return this.toast(c, 'Manzilga yetib boring.', false);
-        if (st.veh && !c.v) return this.toast(c, 'Transportda bo‘lishingiz kerak.', false);
+        if (st.veh && (!c.v || c.v === 'sled')) return this.toast(c, 'Transportda bo‘lishingiz kerak.', false);
         if (now - j.t < st.hold - 300) return;
         if (st.quiz) {
           const ans = m.ans || {}, items = Array.isArray(ans.items) ? ans.items.map(String) : [];
@@ -1148,9 +1227,11 @@ export class MarsWorld {
         }
         j.i++; j.t = now;
         if (j.i < j.steps.length) { this.send(c, this.me(c)); return this.send(c, { t: 'jobfx', k: j.k, i: j.i }); }
-        c.job = null; const net = this.earn(d, j.reward, 'work', c); this.addXp(c, d, j.k, 8 + j.reward / 4); this.qInc(c, d, 'job');
+        const fed = (d.hun ?? 100) >= 50 && (d.en ?? 100) >= 50;
+        c.job = null; const net = this.earn(d, Math.round(j.reward * (fed ? 1 + VIT.bonus : 1)), 'work', c); this.addXp(c, d, j.k, 8 + j.reward / 4); this.qInc(c, d, 'job');
+        d.en = Math.max(0, (d.en ?? 100) - VIT.jobEn); this.send(c, { t: 'vit', h: Math.round(d.hun ?? 100), e: Math.round(d.en) });
         this.savePlayer(d); this.send(c, this.me(c)); this.send(c, { t: 'jobfx', k: j.k, done: 1 });
-        return this.toast(c, `${JOBS[j.k].icon} Ish bajarildi! ${this.coinTxt(net)}`);
+        return this.toast(c, `${JOBS[j.k].icon} Ish bajarildi! ${this.coinTxt(net)}${fed ? ' · 😋 to‘q va tetik +10%' : ''}`);
       }
       case 'job_cancel': c.job = null; return this.send(c, this.me(c));
       case 'farm_plant': case 'farm_water': case 'farm_harvest': {
@@ -1193,7 +1274,7 @@ export class MarsWorld {
         return this.toast(c, `Issiqxona yangilandi: ${nx.name}! O‘sish ${Math.round(nx.cut * 100)}% tezroq.`);
       }
       case 'ride_invite': {
-        const o = this.online.get(String(m.to)); if (!c.v) return this.toast(c, 'Avval transportga o‘tiring.', false);
+        const o = this.online.get(String(m.to)); if (!c.v || !cat.vehicles[c.v]) return this.toast(c, 'Avval transportga o‘tiring.', false);
         if (!o || o === c || o.house || o.ride) return this.toast(c, 'O‘yinchini taklif qilib bo‘lmaydi.', false);
         if (Math.hypot(o.x - c.x, o.z - c.z) > 40) return this.toast(c, 'O‘yinchi yaqinroq bo‘lishi kerak (40 m).', false);
         const used = [...this.online.values()].filter(p => p.ride === c.pid).length;
@@ -1204,7 +1285,7 @@ export class MarsWorld {
       }
       case 'ride_join': {
         const r = c.rinv; if (!r || r.from !== String(m.from) || r.exp < Date.now()) return this.toast(c, 'Taklif muddati tugagan.', false);
-        const drv = this.online.get(r.from); if (!drv || !drv.v || drv.house) return this.toast(c, 'Haydovchi transportdan tushgan.', false);
+        const drv = this.online.get(r.from); if (!drv || !drv.v || !cat.vehicles[drv.v] || drv.house) return this.toast(c, 'Haydovchi transportdan tushgan.', false);
         const taken = [...this.online.values()].filter(p => p.ride === drv.pid).map(p => p.seat);
         const seats = cat.vehicles[drv.v].seats || 1; let seat = 1; while (taken.includes(seat)) seat++;
         if (seat > seats) return this.toast(c, 'Bo‘sh o‘rindiq qolmadi.', false);
@@ -1244,6 +1325,7 @@ export class MarsWorld {
         if (kind === 'item' && ((!cat.furniture[what] && !cat.exterior[what]) || this.freeCount(d, what) <= 0)) return this.toast(c, 'Sotish uchun bo‘sh buyum yo‘q.', false);
         if (kind === 'vehicle' && !d.veh.includes(what)) return;
         if (kind === 'plot' && this.plots[what]?.owner !== d.id) return;
+        if (kind === 'plot' && this.plots[what].mt) return this.toast(c, 'Birlashtirilgan yerning asosiy qismini soting.', false);
         if (kind === 'plot' && this.plots[what].house?.style === 'palace') return this.toast(c, 'Mars saroyini sotib bo‘lmaydi.', false);
         if (!['item', 'vehicle', 'plot'].includes(kind)) return;
         let label = (cat.furniture[what] || cat.exterior[what] || cat.vehicles[what] || {}).name || 'Uchastka';
@@ -1273,10 +1355,8 @@ export class MarsWorld {
         } else {
           const p = this.plots[what];
           if (!p || p.owner !== sd.id) return this.toast(c, 'Savdo amalga oshmadi.', false);
-          if (this.ownedBy(d.id).length >= 3) return this.toast(c, 'Sizda allaqachon 3 ta yer bor.', false);
-          for (const it of p.items || []) { sd.inv[it[0]] = (sd.inv[it[0]] || 1) - 1; d.inv[it[0]] = (d.inv[it[0]] || 0) + 1; }
-          for (const e of p.yard || []) { sd.inv[e[0]] = (sd.inv[e[0]] || 1) - 1; d.inv[e[0]] = (d.inv[e[0]] || 0) + 1; }
-          p.owner = d.id; p.oname = d.name; delete p.sale; this.plotChanged(what);
+          if (this.ownedBy(d.id).length + this.plotGrp(what).length > 3) return this.toast(c, 'Bir kishi ko‘pi bilan 3 ta yerga ega bo‘la oladi.', false);
+          this.xferPlots(what, sd, d);
         }
         d.coins -= tr.price; { const sb = sd.coins; this.earn(sd, tr.price, 'sale'); this.led(sd, sd.coins - sb, 'sale'); }
         this.hist([Math.floor(Date.now() / 1000), d.id, d.name, sd.id, sd.name, tr.label, tr.price]);
@@ -1450,6 +1530,123 @@ export class MarsWorld {
         const ow = this.online.get(p.owner); if (ow) this.toast(ow, `🗳️ ${d.name} uyingizga ovoz berdi! (${this.evRun.votes[id]})`);
         return this.toast(c, `🗳️ “${p.house.name}” uyiga ovoz berdingiz! +10 XP`);
       }
+      case 'pet_mode': {
+        const k = String(m.k); if (!(d.pets || []).includes(k)) return;
+        if (m.follow) d.pet = k; else if (d.pet === k) d.pet = '';
+        this.syncPets(d); this.savePlayer(d); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
+        return this.toast(c, m.follow ? `${PETS[k].icon} ${PETS[k].name} orqangizdan yuradi.` : (this.ownedBy(d.id).some(id => this.plots[id].house) ? `${PETS[k].icon} ${PETS[k].name} uyingizda qoldi.` : `${PETS[k].icon} ${PETS[k].name} dam olyapti — uy qursangiz, o‘sha yerda yashaydi.`));
+      }
+      case 'yard_up': {
+        const id = String(m.plot), p = this.plots[id]; if (!p || p.owner !== d.id || p.mt) return;
+        const lv = p.yx || 0, U = YARD_UP[lv + 1]; if (!U) return this.toast(c, 'Hovli eng katta darajada.', false);
+        if (d.coins < U.price) return this.toast(c, 'Tanga yetmaydi.', false);
+        d.coins -= U.price; p.yx = lv + 1; this.gainXp(c, d, 30);
+        this.savePlayer(d); this.plotChanged(id); this.send(c, this.me(c));
+        return this.toast(c, `🌳 Hovli kengaytirildi: endi ${this.yardCap(p)} ta buyum sig‘adi.`);
+      }
+      case 'merge': {
+        let a = String(m.a), b = String(m.b); const A0 = this.plots[a], B0 = this.plots[b];
+        if (!A0 || !B0 || a === b || A0.owner !== d.id || B0.owner !== d.id) return;
+        const pa = /^p(-?\d+)_(-?\d+)$/.exec(a), pb = /^p(-?\d+)_(-?\d+)$/.exec(b); if (!pa || !pb) return;
+        if (Math.abs(pa[1] - pb[1]) + Math.abs(pa[2] - pb[2]) !== 1) return this.toast(c, 'Faqat yonma-yon turgan ikki yerni birlashtirish mumkin.', false);
+        if (A0.mg || A0.mt || B0.mg || B0.mt) return this.toast(c, 'Bu yerlardan biri allaqachon birlashtirilgan.', false);
+        if (A0.sale || B0.sale) return this.toast(c, 'Avval yerni sotuvdan oling.', false);
+        if (A0.house && B0.house) return this.toast(c, 'Ikkala yerda ham uy bor. Birlashtirish uchun bittasi bo‘sh (uysiz) bo‘lishi kerak.', false);
+        if (B0.house && !A0.house) [a, b] = [b, a];
+        if (d.coins < MERGE_FEE) return this.toast(c, 'Tanga yetmaydi.', false);
+        const A = this.plots[a], B = this.plots[b], dx = LAYOUT[b].x - LAYOUT[a].x, dz = LAYOUT[b].z - LAYOUT[a].z;
+        d.coins -= MERGE_FEE; A.yard = A.yard || [];
+        for (const e of B.yard || []) A.yard.push([e[0], e[1] + dx, e[2] + dz, e[3] || 0]);
+        B.yard = []; B.items = []; delete B.pets; A.mg = [b]; B.mt = a;
+        this.gainXp(c, d, 40); this.savePlayer(d); this.plotChanged(a); this.plotChanged(b); this.syncPets(d); this.send(c, this.me(c));
+        this.event(`🧩 ${d.name} №${LAYOUT[a].no} va №${LAYOUT[b].no} yerlarni bitta katta yerga birlashtirdi`);
+        return this.toast(c, `🧩 Yerlar birlashtirildi! №${LAYOUT[a].no} endi katta yer — hovli ikki baravar keng.`);
+      }
+      case 'unmerge': {
+        const id = String(m.plot), A = this.plots[id]; if (!A || A.owner !== d.id || !A.mg?.length) return;
+        if ((A.yard || []).some(e => Math.abs(e[1]) > 12 || Math.abs(e[2]) > 12)) return this.toast(c, 'Avval ikkinchi qismdagi hovli buyumlarini olib tashlang.', false);
+        const cap = (YARD_UP[A.yx || 0] || YARD_UP[0]).cap; if ((A.yard || []).length > cap) return this.toast(c, `Hovlida ${cap} tadan ko‘p buyum bor — bir qismini olib tashlang.`, false);
+        for (const g of A.mg) { const B = this.plots[g]; if (B) { delete B.mt; this.plotChanged(g); } }
+        delete A.mg; this.plotChanged(id); this.send(c, this.me(c));
+        return this.toast(c, 'Yerlar yana ikkiga ajratildi.');
+      }
+      // ---------- ovqat, energiya
+      case 'eat': {
+        const F = FOOD[String(m.k)]; if (!F) return;
+        if (!CAFES.some(([x, z]) => Math.hypot(c.x - x, c.z - z) < 16) || c.house) return this.toast(c, 'Kafega boring — shahar markazida va Biznes tumanida bor.', false);
+        if (d.coins < F.price) return this.toast(c, 'Tanga yetmaydi.', false);
+        d.coins -= F.price; if (F.hun) d.hun = Math.min(100, (d.hun ?? 100) + F.hun); if (F.en) d.en = Math.min(100, (d.en ?? 100) + F.en);
+        this.savePlayer(d); this.send(c, this.me(c)); this.send(c, { t: 'vit', h: Math.round(d.hun ?? 100), e: Math.round(d.en ?? 100) });
+        return this.toast(c, `${F.icon} ${F.name} — yoqimli ishtaha!`);
+      }
+      case 'cook': case 'rest': {
+        const p = c.house && this.plots[c.house]; if (!p || p.owner !== d.id) return this.toast(c, 'Buni o‘z uyingizda qilasiz.', false);
+        const need = t === 'cook' ? ['stove', 'fridge', 'kcabinet'] : ['bed'];
+        if (!(p.items || []).some(i => need.includes(i[0]))) return this.toast(c, t === 'cook' ? 'Uyingizga gaz plitasi yoki muzlatkich qo‘ying (Mars Market).' : 'Uyingizga karavot qo‘ying (Mars Market).', false);
+        const k = t === 'cook' ? 'cookT' : 'restT', now = Date.now(); if (now - (d[k] || 0) < VIT.cd) return this.toast(c, `Biroz kuting: ${Math.ceil((VIT.cd - (now - (d[k] || 0))) / 60000)} daqiqa.`, false);
+        d[k] = now; if (t === 'cook') d.hun = Math.min(100, (d.hun ?? 100) + VIT.cook); else d.en = Math.min(100, (d.en ?? 100) + VIT.rest);
+        this.savePlayer(d); this.send(c, this.me(c)); this.send(c, { t: 'vit', h: Math.round(d.hun ?? 100), e: Math.round(d.en ?? 100) });
+        return this.toast(c, t === 'cook' ? '🍳 Uyda mazali ovqat pishirdingiz — bepul!' : '🛏️ Yaxshi dam oldingiz — energiya to‘ldi!');
+      }
+      // ---------- taksi va avtobus (botlar haydaydi)
+      case 'npc_ride': {
+        if (c.house || c.ride || c.rsid) return;
+        if (c.v) { c.v = null; this.dropPassengers(c); }
+        if (m.k === 'bus') {
+          if (!STOPS.some(([x, z]) => Math.hypot(c.x - x, c.z - z) < 14)) return this.toast(c, 'Avtobusga bekatda chiqiladi.', false);
+          if (d.coins < BUS_FARE) return this.toast(c, 'Tanga yetmaydi.', false);
+          d.coins -= BUS_FARE; c.npc = { k: 'bus', t: Date.now() };
+          this.savePlayer(d); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
+          return this.toast(c, `🚌 Avtobusga chiqdingiz (−${BUS_FARE}). Kerakli bekatda “Tushish”ni bosing.`);
+        }
+        if (m.k === 'taxi') {
+          const x = Number(m.x), z = Number(m.z); if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return;
+          const fare = Math.round(TAXI.base + Math.hypot(x - c.x, z - c.z) * TAXI.perM);
+          if (d.coins < fare) return this.toast(c, `Taksi uchun ${fare} tanga kerak.`, false);
+          d.coins -= fare; c.npc = { k: 'taxi', t: Date.now() };
+          this.savePlayer(d); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) });
+          this.send(c, { t: 'taxi_go', x, z, fare });
+          return this.toast(c, `🚕 Taksi keldi! Yo‘l haqi ${fare} tanga. Robot-haydovchi manzilga olib boradi.`);
+        }
+        return;
+      }
+      case 'npc_off': { if (!c.npc) return; c.npc = null; c.t = Date.now(); this.send(c, this.me(c)); this.bcast({ t: 'pupd', ...this.pinfo(c) }); return; }
+      // ---------- do'stga buyum yoki kiyim sovg'a qilish
+      case 'gift_item': {
+        const to = String(m.to), w = String(m.w), kind = m.kind === 'wear' ? 'wear' : 'item';
+        if (!d.friends.includes(to)) return this.toast(c, 'Sovg‘ani faqat do‘stlarga yuborish mumkin.', false);
+        if (d.giDay !== today()) { d.giDay = today(); d.giN = 0; }
+        if ((d.giN || 0) >= GIFT_ITEMS_DAY) return this.toast(c, `Bir kunda ko‘pi bilan ${GIFT_ITEMS_DAY} ta buyum sovg‘a qilinadi.`, false);
+        const td = await this.getPlayer(to); if (!td || td.movedTo) return this.toast(c, 'O‘yinchi topilmadi.', false);
+        let name = '';
+        if (kind === 'item') {
+          const it = cat.furniture[w] || cat.exterior[w]; if (!it || it.noshop) return this.toast(c, 'Bu buyumni sovg‘a qilib bo‘lmaydi.', false);
+          if (this.freeCount(d, w) <= 0) return this.toast(c, 'Bo‘sh buyum yo‘q — avval uydan yoki hovlidan oling.', false);
+          d.inv[w]--; if (d.inv[w] <= 0) delete d.inv[w]; td.inv = td.inv || {}; td.inv[w] = (td.inv[w] || 0) + 1; name = it.name;
+        } else {
+          const W = cat.wear[w]; if (!W || !(d.wear || []).includes(w)) return;
+          if ((td.wear || []).includes(w)) return this.toast(c, 'Do‘stingizda bu kiyim allaqachon bor.', false);
+          d.wear = d.wear.filter(x => x !== w); for (const sl of ['outfit', 'shoes', 'head', 'back']) if (d.av?.[sl] === w) delete d.av[sl];
+          td.wear = td.wear || []; td.wear.push(w); name = W.name; this.bcast({ t: 'pupd', ...this.pinfo(c) });
+        }
+        d.giN = (d.giN || 0) + 1;
+        this.hist([Math.floor(Date.now() / 1000), td.id, td.name, d.id, d.name, '🎁 Sovg‘a: ' + name, 0]);
+        this.savePlayer(d); this.savePlayer(td); this.send(c, this.me(c));
+        const o = this.online.get(to); if (o) { this.send(o, this.me(o)); this.toast(o, `🎁 ${d.name} sizga sovg‘a yubordi: ${name}!`); }
+        return this.toast(c, `🎁 ${name} ${td.name}ga sovg‘a qilindi!`);
+      }
+      case 'guard_buy': case 'guard_fire': {
+        const id = String(m.plot), p = this.plots[id]; if (!p || p.owner !== d.id || p.mt) return;
+        if (!p.house) return this.toast(c, 'Qorovul uy oldida turadi — avval uy quring.', false);
+        const n = p.guards || 0;
+        if (t === 'guard_fire') { if (!n) return; p.guards = n - 1; this.savePlot(id); this.plotChanged(id); return this.toast(c, '🛡️ Bitta qorovul ishdan bo‘shatildi.'); }
+        if (n >= GUARD.max) return this.toast(c, `Ko‘pi bilan ${GUARD.max} ta qorovul yollash mumkin.`, false);
+        if (!c.owner && d.coins < GUARD.price) return this.toast(c, 'Tanga yetmaydi.', false);
+        if (!c.owner) d.coins -= GUARD.price; p.guards = n + 1; this.gainXp(c, d, 20);
+        this.savePlayer(d); this.savePlot(id); this.plotChanged(id); this.send(c, this.me(c));
+        return this.toast(c, `🛡️ Robot-qorovul ishga olindi (${n + 1}/${GUARD.max}). Begonalar uyingizga yaqinlasha olmaydi!`);
+      }
+      case 'tut': { const n = Math.max(0, Math.min(9, Math.floor(+m.n || 0))); if (n > (d.tut || 0)) { d.tut = n; this.savePlayer(d); } return; }
       case 'ping': return this.send(c, { t: 'pong', n: m.n });
     }
   }
