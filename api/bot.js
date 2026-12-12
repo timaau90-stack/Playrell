@@ -1,0 +1,344 @@
+// ONE bot (@Onegameapp) — Telegram webhook. Vercel: /api/bot
+// Token faqat Vercel'dagi TELEGRAM_BOT_TOKEN dan olinadi, kodda saqlanmaydi.
+// Sozlash (bir marta): brauzerda https://playrell.vercel.app/api/bot?setup=1 ni oching.
+// Sayt uchun: GET /api/bot?kino=list (kinolar ro'yxati), GET /api/bot?img=<u> (afisha).
+const crypto = require('crypto');
+
+// ---- Kinolar katalogi: Vercel Blob'da bitta JSON (kino/catalog.json). Kanal postlaridan avtomatik to'ldiriladi. ----
+const PATH = 'kino/catalog.json';
+const MAX_ITEMS = 600;
+let blob = null;
+const lib = () => (blob || (blob = require('@vercel/blob')));
+let ACCESS = process.env.PET_BLOB_ACCESS || null;
+let mem = null;
+
+async function read(fresh) {
+  if (!fresh && mem && Date.now() - mem.at < 10000) return { cat: JSON.parse(JSON.stringify(mem.cat)), etag: mem.etag };
+  const { get } = lib();
+  const tries = ACCESS ? [ACCESS] : ['private', 'public'];
+  let last;
+  for (const access of tries) {
+    try {
+      const r = await get(PATH, { access, useCache: false });
+      ACCESS = access;
+      if (!r || r.statusCode !== 200) { mem = { cat: null, etag: null, at: Date.now() }; return { cat: null, etag: null }; }
+      const text = await new Response(r.stream).text();
+      mem = { cat: JSON.parse(text), etag: r.blob.etag, at: Date.now() };
+      return { cat: JSON.parse(text), etag: r.blob.etag };
+    } catch (e) { last = e; if (!/access|private|public|not found|404/i.test(String(e && e.message))) throw e; if (/not found|404/i.test(String(e && e.message))) { ACCESS = access; return { cat: null, etag: null }; } }
+  }
+  throw last;
+}
+async function write(cat, etag) {
+  const { put } = lib();
+  const opts = { access: ACCESS || 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
+  if (etag) opts.ifMatch = etag;
+  try { const r = await put(PATH, JSON.stringify(cat), opts); mem = { cat, etag: r.etag, at: Date.now() }; }
+  catch (e) { if (!ACCESS && /access|private|public/i.test(String(e && e.message))) { ACCESS = 'public'; return write(cat, etag); } throw e; }
+}
+async function mutate(fn) {
+  for (let i = 0; i < 4; i++) {
+    const { cat: c0, etag } = await read(i > 0);
+    const cat = c0 || { v: 1, seq: 0, items: {} };
+    const out = fn(cat);
+    if (!out) return { cat, out };
+    try { await write(cat, etag); return { cat, out }; }
+    catch (e) { if (e && (e.name === 'BlobPreconditionFailedError' || /precondition|412/i.test(String(e.message)))) { mem = null; continue; } throw e; }
+  }
+  throw new Error('busy');
+}
+
+const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b-\u001f<>]/g, '').trim().slice(0, n);
+const PART_RE = /(?:^|[\s,.:;|–—-])(\d{1,3})\s*[-–.]?\s*(?:qism|qisim|seriya|series|серия|часть)\b|(?:qism|seriya|серия|часть)\s*[-–:#№]?\s*(\d{1,3})\b/i;
+function parseCaption(text) {
+  const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return null;
+  let title = lines[0].replace(/^[^\p{L}\p{N}«"“']+/u, '').replace(/#\S+/g, '').trim();
+  const m = title.match(PART_RE) || lines.slice(1, 3).join(' ').match(PART_RE);
+  const part = m ? Number(m[1] || m[2]) : 0;
+  let base = title.replace(PART_RE, ' ').replace(/[\s,.:;|–—-]+$/u, '').replace(/^[\s,.:;|–—-]+/u, '').replace(/\s{2,}/g, ' ').trim() || title;
+  const desc = lines.slice(1)
+    .filter(l => !/^(kod|code|код)\b/i.test(l) && !/t\.me\/|@\w{4,}/i.test(l) && !/^#/.test(l))
+    .join('\n');
+  return { title: clean(base, 90), part, desc: clean(desc, 700) };
+}
+const keyOf = t => String(t).toLocaleLowerCase('uz').normalize('NFKC').replace(/[‘’ʻʼ`'"«»“”]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function detach(cat, id) {
+  let changed = false;
+  for (const [k, it] of Object.entries(cat.items)) {
+    for (const [n, pid] of Object.entries(it.parts || {})) if (pid === id) { delete it.parts[n]; changed = true; }
+    if (it.posterPost === id) { it.poster = null; it.posterPost = null; changed = true; }
+    if (!Object.keys(it.parts || {}).length && !it.poster) { delete cat.items[k]; changed = true; }
+  }
+  return changed;
+}
+function item(cat, title) {
+  const k = keyOf(title);
+  if (!k) return null;
+  if (!cat.items[k]) {
+    if (Object.keys(cat.items).length >= MAX_ITEMS) {
+      const old = Object.entries(cat.items).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))[0];
+      if (old) delete cat.items[old[0]];
+    }
+    cat.seq = (cat.seq || 0) + 1;
+    cat.items[k] = { u: cat.seq, title, desc: '', poster: null, posterPost: null, thumb: null, parts: {}, t: Date.now() };
+  }
+  return cat.items[k];
+}
+// Kanal posti: video (kino) yoki rasm (afisha). Qaytaradi: {title, kind} yoki null.
+function applyPost(cat, post) {
+  const id = post.message_id;
+  const cap = parseCaption(post.caption || '');
+  const video = post.video || (post.document && /^video\//.test(post.document.mime_type || '') ? post.document : null);
+  const photo = Array.isArray(post.photo) && post.photo.length ? post.photo : null;
+  if (!cap || (!video && !photo)) return null;
+  detach(cat, id);
+  const it = item(cat, cap.title);
+  if (!it) return null;
+  it.title = cap.title; it.t = Date.now();
+  if (cap.desc) it.desc = cap.desc;
+  if (video) {
+    it.parts[String(cap.part)] = id;
+    const th = video.thumbnail || video.thumb;
+    if (th && th.file_id) it.thumb = th.file_id;
+    return { title: cap.title, part: cap.part, kind: 'video' };
+  }
+  const best = photo.filter(p => (p.width || 0) <= 1280).pop() || photo[photo.length - 1];
+  it.poster = best.file_id; it.posterPost = id;
+  return { title: cap.title, kind: 'poster' };
+}
+function publicList(cat) {
+  if (!cat) return [];
+  return Object.values(cat.items)
+    .filter(it => Object.keys(it.parts || {}).length)
+    .sort((a, b) => (b.t || 0) - (a.t || 0))
+    .map(it => ({
+      u: it.u, title: it.title, desc: it.desc || '',
+      parts: Object.entries(it.parts).map(([n, id]) => [Number(n), id]).sort((a, b) => a[0] - b[0]),
+      img: (it.poster || it.thumb) ? String(it.poster || it.thumb).slice(-10).replace(/[^A-Za-z0-9_-]/g, '') : null,
+      poster: !!it.poster
+    }));
+}
+const store = { read, mutate, applyPost, detach, publicList, parseCaption };
+
+const SITE = 'https://playrell.vercel.app/';
+const NEWS = '@onegame_news';                 // majburiy obuna kanali (bot admin bo'lishi kerak)
+const NEWS_URL = 'https://t.me/onegame_news';
+const KINO = '-1005623075213';                // kino kanali (bot admin bo'lishi kerak); kod = post raqami
+const HOOK = 'https://playrell.vercel.app/api/bot';
+const KINO_PAGE = SITE + '#kino';
+
+const ICONS = { start: '5199918773578016345', movies: '5415804265329360557', channel: '5415999505952705793', check: '5325536405093384220' };
+const LABEL = { start: 'Boshlash', mafia: 'Mafia', mars: 'Mars', movies: 'Kinolar' };
+const EMOJI = { start: '🚀', mafia: '🕵️', mars: '🪐', movies: '🎬', channel: '📢', check: '✅' };
+const URLS = { start: SITE, mafia: SITE + 'mafia-lobby/index.html', mars: SITE + 'mars/' };
+
+const token = () => process.env.TELEGRAM_BOT_TOKEN || '';
+const secret = () => crypto.createHmac('sha256', token()).update('one-bot-webhook').digest('hex').slice(0, 48);
+
+async function api(method, body = {}) {
+  const r = await fetch(`https://api.telegram.org/bot${token()}/${method}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(9000)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) { const e = new Error('tg'); e.code = d.error_code || r.status; e.desc = d.description || ''; throw e; }
+  return d.result;
+}
+
+// Premium icon + rang; Telegram 400 qaytarsa oddiy emoji bilan qayta yuboriladi.
+function btn(key, extra = {}, premium = true, style = 'primary') {
+  const label = extra.text || LABEL[key];
+  const icon = premium && ICONS[key];
+  return { ...extra, text: icon ? label : `${EMOJI[key]} ${label}`, style, ...(icon ? { icon_custom_emoji_id: ICONS[key] } : {}) };
+}
+function menu(p) {
+  return { keyboard: [[btn('start', {}, p)], [btn('mafia', {}, p), btn('mars', {}, p)], [btn('movies', {}, p, 'success')]], resize_keyboard: true, is_persistent: true };
+}
+function openButtons(p) {
+  return { inline_keyboard: [
+    [btn('start', { text: 'ONE’ni ochish', web_app: { url: URLS.start } }, p)],
+    [btn('mafia', { web_app: { url: URLS.mafia } }, p), btn('mars', { web_app: { url: URLS.mars } }, p)],
+    [btn('movies', { text: 'Kinolar', callback_data: 'kino' }, p, 'success')]
+  ] };
+}
+function subKeyboard(code, p) {
+  return { inline_keyboard: [
+    [btn('channel', { text: 'Kanalga obuna bo‘lish', url: NEWS_URL }, p)],
+    [btn('check', { text: 'Tekshirish', callback_data: 'check:' + (code || '') }, p, 'success')]
+  ] };
+}
+
+async function send(chat_id, text, markup) {
+  if (!markup) return api('sendMessage', { chat_id, text });
+  try { return await api('sendMessage', { chat_id, text, reply_markup: markup(true) }); }
+  catch (e) { if (e.code !== 400) throw e; return api('sendMessage', { chat_id, text, reply_markup: markup(false) }); }
+}
+
+async function isMember(user_id) {
+  try {
+    const m = await api('getChatMember', { chat_id: NEWS, user_id });
+    return ['creator', 'administrator', 'member'].includes(m.status) || (m.status === 'restricted' && m.is_member === true);
+  } catch { return null; }
+}
+
+async function access(chat, user, code) {
+  const ok = await isMember(user);
+  if (ok === null) { await send(chat, 'Obunani hozir tekshirib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.'); return false; }
+  if (!ok) {
+    await send(chat, '👋 ONE’ga xush kelibsiz!\n\nBotdan foydalanish uchun kanalimizga obuna bo‘ling va «Tekshirish» tugmasini bosing.', p => subKeyboard(code, p));
+    return false;
+  }
+  return true;
+}
+
+const calls = new Map();
+function limited(chat) {
+  const t = Date.now();
+  for (const [id, a] of calls) if (!a.some(x => x > t - 60000)) calls.delete(id);
+  const a = (calls.get(chat) || []).filter(x => x > t - 60000);
+  if (a.length >= 8) return true;
+  a.push(t); calls.set(chat, a); return false;
+}
+
+async function deliver(chat, code) {
+  const id = Number(code);
+  if (!Number.isSafeInteger(id) || id < 1 || id > 999999) { await send(chat, 'Kod noto‘g‘ri. Faqat raqam yuboring, masalan: 12'); return; }
+  if (limited(chat)) { await send(chat, 'So‘rovlar ko‘p. Bir daqiqa kutib, qayta urinib ko‘ring.'); return; }
+  try { await api('copyMessage', { chat_id: chat, from_chat_id: KINO, message_id: id }); }
+  catch (e) {
+    if (e.code === 400) {
+      await send(chat, `❌ ${id}-kodda kino topilmadi. Kodni tekshirib qayta yuboring.`);
+      if (/not found|message_id_invalid|MESSAGE_ID_INVALID/i.test(e.desc)) { try { await store.mutate(c => store.detach(c, id)); } catch {} }
+    }
+    else await send(chat, 'Kechirasiz, hozir kinoni yuborib bo‘lmadi. Keyinroq urinib ko‘ring.');
+  }
+}
+
+const KINO_TEXT = '🎬 Kino kodini yuboring yoki saytdagi katalogdan tanlang.\n\nKodlar kanalimizda e’lon qilinadi: ' + NEWS_URL + '\nMasalan: 12';
+const kinoButtons = p => ({ inline_keyboard: [[btn('movies', { text: 'Kinolar katalogi', web_app: { url: KINO_PAGE } }, p, 'success')]] });
+
+function parseStart(text) {
+  const m = text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+([A-Za-z0-9_-]{1,64}))?$/);
+  if (!m) return null;
+  const raw = m[1] || '';
+  const num = raw.match(/^(?:film_|kino_)?(\d{1,6})$/);
+  return { code: num ? num[1] : null };
+}
+
+function isKino(chat) { return chat && String(chat.id) === KINO; }
+async function kinoPost(post) {
+  const text = (post.text || '').trim();
+  const del = text.match(/^#o(?:ch|')?ir\s+([\d\s,]+)$/i);
+  if (del) {
+    const ids = del[1].split(/[\s,]+/).map(Number).filter(n => Number.isSafeInteger(n) && n > 0).slice(0, 50);
+    await store.mutate(c => ids.map(id => store.detach(c, id)).some(Boolean));
+    try { await api('deleteMessage', { chat_id: post.chat.id, message_id: post.message_id }); } catch {}
+    return;
+  }
+  await store.mutate(c => store.applyPost(c, post));
+}
+async function isKinoAdmin(user_id) {
+  try { const m = await api('getChatMember', { chat_id: KINO, user_id }); return m.status === 'creator' || m.status === 'administrator'; } catch { return false; }
+}
+async function handle(u) {
+  const cp = u.channel_post || u.edited_channel_post;
+  if (cp) { if (isKino(cp.chat)) await kinoPost(cp); return; }
+  const fw = u.message;
+  const fo = fw && fw.forward_origin;
+  if (fw && fw.chat?.type === 'private' && fo && fo.type === 'channel' && isKino(fo.chat) && Number.isSafeInteger(fo.message_id)) {
+    if (!await isKinoAdmin(fw.from.id)) { await send(fw.chat.id, 'Bu funksiya faqat kino kanali adminlari uchun.'); return; }
+    const { out } = await store.mutate(c => store.applyPost(c, { ...fw, message_id: fo.message_id }));
+    await send(fw.chat.id, out ? `✅ Saytga qo‘shildi: ${out.title}${out.kind === 'poster' ? ' (afisha)' : out.part ? ` — ${out.part}-qism` : ''}\nKod: ${fo.message_id}` : '⚠️ Qo‘shilmadi: postda video/rasm va izoh (kino nomi) bo‘lishi kerak.');
+    return;
+  }
+  const cb = u.callback_query;
+  if (cb) {
+    const chat = cb.message?.chat?.id;
+    if (cb.message?.chat?.type !== 'private' || !Number.isSafeInteger(chat) || cb.from?.id !== chat || typeof cb.data !== 'string') return;
+    try { await api('answerCallbackQuery', { callback_query_id: cb.id }); } catch {}
+    if (cb.data === 'kino') { if (await access(chat, cb.from.id, null)) await send(chat, KINO_TEXT, kinoButtons); return; }
+    const m = cb.data.match(/^check:(\d{0,6})$/); if (!m) return;
+    if (!await access(chat, cb.from.id, m[1] || null)) return;
+    await send(chat, '✅ Obuna tasdiqlandi! Pastdagi menyudan foydalaning.', menu);
+    if (m[1]) await deliver(chat, m[1]); else await send(chat, 'Qayerdan boshlaymiz?', openButtons);
+    return;
+  }
+  const msg = u.message;
+  if (!msg || msg.chat?.type !== 'private' || !Number.isSafeInteger(msg.chat.id) || msg.from?.id !== msg.chat.id || typeof msg.text !== 'string') return;
+  const chat = msg.chat.id, text = msg.text.trim();
+  const st = parseStart(text);
+  const key = Object.keys(LABEL).find(k => text === LABEL[k] || text === `${EMOJI[k]} ${LABEL[k]}`);
+  const code = /^\d{1,6}$/.test(text) ? text : null;
+  if (!st && !key && !code) { await send(chat, 'Pastdagi menyudan tanlang yoki kino kodini yuboring.', menu); return; }
+  if (!await access(chat, msg.from.id, st?.code || code)) return;
+  if (st) {
+    await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar va kinolar shu yerda.', menu);
+    if (st.code) await deliver(chat, st.code); else await send(chat, 'Qayerdan boshlaymiz?', openButtons);
+    return;
+  }
+  if (code) { await deliver(chat, code); return; }
+  if (key === 'movies') { await send(chat, KINO_TEXT, kinoButtons); return; }
+  const titles = { start: '🚀 ONE platformasini oching:', mafia: '🕵️ Mafia — do‘stlar bilan onlayn o‘ynang:', mars: '🪐 ONE MARS — umumiy 3D Mars shahri:' };
+  await send(chat, titles[key], p => ({ inline_keyboard: [[btn(key, { text: key === 'start' ? 'ONE’ni ochish' : `${LABEL[key]}ni ochish`, web_app: { url: URLS[key] } }, p)]] }));
+}
+
+async function setup() {
+  const out = {};
+  const me = await api('getMe'); out.bot = '@' + me.username;
+  await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query', 'channel_post', 'edited_channel_post'], max_connections: 40 });
+  out.webhook = 'ok';
+  await api('setMyCommands', { commands: [{ command: 'start', description: 'Botni ishga tushirish' }] }); out.commands = 'ok';
+  try { await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'ONE', web_app: { url: SITE } } }); out.menuButton = 'ok'; } catch (e) { out.menuButton = 'xato ' + e.code; }
+  for (const [name, chat] of [['obuna_kanali', NEWS], ['kino_kanali', KINO]]) {
+    try { const m = await api('getChatMember', { chat_id: chat, user_id: me.id }); out[name] = m.status === 'administrator' ? 'bot admin ✅' : 'bot admin emas ❌ (' + m.status + ')'; }
+    catch (e) { out[name] = 'kanal topilmadi yoki bot qo‘shilmagan ❌ (' + e.code + ')'; }
+  }
+  return out;
+}
+
+module.exports = async (req, res) => {
+  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token())) { res.status(500).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN yo‘q' }); return; }
+  if (req.method === 'GET' && (req.query?.kino === 'list' || req.query?.img)) {
+  try {
+    const { cat } = await store.read();
+    const img = req.query && req.query.img;
+    if (img) {
+      const u = Number(img);
+      const it = cat && Object.values(cat.items).find(x => x.u === u);
+      const fid = it && (it.poster || it.thumb);
+      if (!fid || !token()) { res.status(404).end(); return; }
+      const g = await fetch(`https://api.telegram.org/bot${token()}/getFile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file_id: fid }), signal: AbortSignal.timeout(8000) }).then(r => r.json());
+      if (!g.ok || !g.result || !g.result.file_path) { res.status(404).end(); return; }
+      const f = await fetch(`https://api.telegram.org/file/bot${token()}/${g.result.file_path}`, { signal: AbortSignal.timeout(8000) });
+      if (!f.ok) { res.status(404).end(); return; }
+      const buf = Buffer.from(await f.arrayBuffer());
+      res.setHeader('Content-Type', /\.png$/i.test(g.result.file_path) ? 'image/png' : /\.webp$/i.test(g.result.file_path) ? 'image/webp' : 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
+      res.status(200).send(buf);
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
+    res.status(200).json({ ok: true, items: store.publicList(cat) });
+  } catch (e) { console.error('kino', e && e.message); res.status(500).json({ ok: false }); }
+    return;
+  }
+  if (req.method === 'GET') {
+    if (req.query?.setup === '1') {
+      try { res.status(200).json({ ok: true, ...(await setup()) }); }
+      catch (e) { res.status(500).json({ ok: false, error: 'telegram ' + (e.code || '') + ' ' + (e.desc || '') }); }
+      return;
+    }
+    try { const w = await api('getWebhookInfo'); res.status(200).json({ ok: true, webhook: w.url === HOOK, pending: w.pending_update_count, last_error: w.last_error_message || null }); }
+    catch { res.status(500).json({ ok: false }); }
+    return;
+  }
+  if (req.method !== 'POST') { res.status(405).end(); return; }
+  const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  const exp = secret();
+  if (got.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(exp))) { res.status(401).end(); return; }
+  let u = req.body;
+  if (typeof u === 'string') { try { u = JSON.parse(u); } catch { u = null; } }
+  try { if (u) await handle(u); } catch (e) { console.error('bot error', e.code || e.message); }
+  res.status(200).json({ ok: true });
+};
