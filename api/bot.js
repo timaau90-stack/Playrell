@@ -149,28 +149,72 @@ function item(cat, title) {
   }
   return cat.items[k];
 }
-// Kanal posti: video (kino) yoki rasm (afisha). Qaytaradi: {title, kind} yoki null.
-function applyPost(cat, post) {
-  const id = post.message_id;
-  const cap = parseCaption(post.caption || '');
-  const video = post.video || (post.document && /^video\//.test(post.document.mime_type || '') ? post.document : null);
-  const photo = Array.isArray(post.photo) && post.photo.length ? post.photo : null;
-  if (!cap || (!video && !photo)) return null;
+// Kanal posti: video (kino) yoki rasm (afisha). Qaytaradi: {title, kind} yoki {fail}.
+const VID_EXT = /\.(mp4|mkv|avi|mov|webm|m4v|3gp|ts|flv|wmv)$/i;
+function logPost(cat, id, k, r) {
+  cat.log = (cat.log || []).concat([{ id, k, r: String(r).slice(0, 60), t: Date.now() }]).slice(-25);
+}
+function addVideo(cat, id, cap, video) {
   detach(cat, id);
   const it = item(cat, cap.title);
   if (!it) return null;
   it.title = cap.title; it.t = Date.now();
   if (cap.desc) it.desc = cap.desc;
   if (cap.year) it.year = cap.year;
+  let part = cap.part;
+  if (cap.auto && Object.keys(it.parts).length) part = Math.max(...Object.keys(it.parts).map(Number)) + 1;
+  it.parts[String(part)] = id;
+  const th = video && (video.thumbnail || video.thumb);
+  if (th && th.file_id) it.thumb = th.file_id;
+  return { title: cap.title, part, kind: 'video' };
+}
+function applyPost(cat, post) {
+  const id = post.message_id;
+  const doc = post.document;
+  const video = post.video || post.animation || (doc && (/^video\//.test(doc.mime_type || '') || VID_EXT.test(doc.file_name || '')) ? doc : null);
+  const photo = Array.isArray(post.photo) && post.photo.length ? post.photo : null;
+  const text = post.caption || post.text || '';
+  let cap = parseCaption(text);
+  const mg = post.media_group_id ? String(post.media_group_id) : '';
+  cat.groups = cat.groups || {};
   if (video) {
-    it.parts[String(cap.part)] = id;
-    const th = video.thumbnail || video.thumb;
-    if (th && th.file_id) it.thumb = th.file_id;
-    return { title: cap.title, part: cap.part, kind: 'video' };
+    if (!cap && mg && cat.groups[mg]) cap = { ...cat.groups[mg], desc: '', part: 0, auto: true };
+    if (!cap && post._fwd) { logPost(cat, id, 'video', 'forward: izohsiz'); return { fail: 'nocap', id }; }
+    if (!cap) {                       // izohsiz video: keyingi matnli post (yoki reply) nomini beradi
+      cat.pending = { id, thumb: (video.thumbnail || video.thumb || {}).file_id || null, mg, t: Date.now() };
+      logPost(cat, id, 'video', 'izohsiz — nom kutilmoqda');
+      return { fail: 'nocap', id };
+    }
+    if (mg) { cat.groups[mg] = { title: cap.title, year: cap.year || 0, t: Date.now() }; const ks = Object.keys(cat.groups); if (ks.length > 40) delete cat.groups[ks[0]]; }
+    const out = addVideo(cat, id, cap, video);
+    logPost(cat, id, 'video', out ? 'ok: ' + out.title : 'nom yo‘q');
+    if (cat.pending && cat.pending.mg && cat.pending.mg === mg) { addVideo(cat, cat.pending.id, { ...cap, part: 0, auto: true }, null); cat.pending = null; }
+    return out || { fail: 'notitle', id };
   }
-  const best = photo.filter(p => (p.width || 0) <= 1280).pop() || photo[photo.length - 1];
-  it.poster = best.file_id; it.posterPost = id;
-  return { title: cap.title, kind: 'poster' };
+  if (photo) {
+    if (!cap) { logPost(cat, id, 'photo', 'izohsiz rasm'); return { fail: 'nocap', id }; }
+    detach(cat, id);
+    const it = item(cat, cap.title);
+    if (!it) return { fail: 'notitle', id };
+    const best = photo.filter(p => (p.width || 0) <= 1280).pop() || photo[photo.length - 1];
+    it.poster = best.file_id; it.posterPost = id; it.ext = null;
+    if (cap.desc && !it.desc) it.desc = cap.desc;
+    logPost(cat, id, 'photo', 'afisha: ' + cap.title);
+    return { title: cap.title, kind: 'poster' };
+  }
+  if (post.text && cap) {               // matnli post: oldingi izohsiz videoga nom beradi
+    const rv = post.reply_to_message && (post.reply_to_message.video || post.reply_to_message.document) ? post.reply_to_message.message_id : 0;
+    const pend = cat.pending && Date.now() - cat.pending.t < 30 * 60e3 ? cat.pending : null;
+    const vid = rv || (pend && pend.id);
+    if (vid && (rv || LABEL_RE.test(String(post.text).split('\n').map(l => l.replace(/^[^\p{L}\p{N}]+/u, '')).find(l => l.trim()) || '') || /yil|janr|davlat/i.test(post.text))) {
+      const out = addVideo(cat, vid, cap, pend && pend.id === vid && pend.thumb ? { thumbnail: { file_id: pend.thumb } } : null);
+      if (pend && pend.id === vid) cat.pending = null;
+      logPost(cat, id, 'text', out ? `ok: ${out.title} → ${vid}` : 'nom yo‘q');
+      return out ? { ...out, code: vid } : { fail: 'notitle', id };
+    }
+    return null;
+  }
+  return null;
 }
 function publicList(cat) {
   if (!cat) return [];
@@ -313,9 +357,10 @@ async function handle(u) {
   const fo = fw && fw.forward_origin;
   if (fw && fw.chat?.type === 'private' && fo && fo.type === 'channel' && isKino(fo.chat) && Number.isSafeInteger(fo.message_id)) {
     if (!await isKinoAdmin(fw.from.id)) { await send(fw.chat.id, 'Bu funksiya faqat kino kanali adminlari uchun.'); return; }
-    const { out } = await store.mutate(c => store.applyPost(c, { ...fw, message_id: fo.message_id }));
-    const auto = out && out.kind === 'video' ? await store.autoPoster(out.title) : '';
-    await send(fw.chat.id, out ? `✅ Saytga qo‘shildi: ${out.title}${out.kind === 'poster' ? ' (afisha)' : out.part ? ` — ${out.part}-qism` : ''}\nKod: ${fo.message_id}${auto ? '\n🖼 Afisha avtomatik topildi.' : ''}` : '⚠️ Qo‘shilmadi: postda video/rasm va izoh (kino nomi) bo‘lishi kerak.');
+    const { out } = await store.mutate(c => store.applyPost(c, { ...fw, message_id: fo.message_id, _fwd: true }));
+    const okk = out && !out.fail;
+    const auto = okk && out.kind === 'video' ? await store.autoPoster(out.title) : '';
+    await send(fw.chat.id, okk ? `✅ Saytga qo‘shildi: ${out.title}${out.kind === 'poster' ? ' (afisha)' : out.part ? ` — ${out.part}-qism` : ''}\nKod: ${out.code || fo.message_id}${auto ? '\n🖼 Afisha avtomatik topildi.' : ''}` : (out && out.fail === 'nocap' ? '⚠️ Bu postda izoh (kino nomi) yo‘q. Kanalda shu videoga izoh qo‘shing (Tahrirlash → «🎥 Nomi: ...»), so‘ng qayta forward qiling.' : '⚠️ Qo‘shilmadi: postda video/rasm va izoh (kino nomi) bo‘lishi kerak.'));
     return;
   }
   const cb = u.callback_query;
@@ -365,6 +410,11 @@ async function setup() {
 
 module.exports = async (req, res) => {
   if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token())) { res.status(500).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN yo‘q' }); return; }
+  if (req.method === 'GET' && req.query?.kino === 'log') {
+    try { const { cat } = await store.read(true); res.status(200).json({ ok: true, log: (cat && cat.log) || [], pending: cat && cat.pending ? cat.pending.id : null, items: cat ? Object.keys(cat.items).length : 0 }); }
+    catch (e) { res.status(500).json({ ok: false }); }
+    return;
+  }
   if (req.method === 'GET' && (req.query?.kino === 'list' || req.query?.img)) {
   try {
     const { cat } = await store.read();
