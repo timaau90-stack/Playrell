@@ -64,6 +64,20 @@ async function access(chat, user) {
   return true;
 }
 
+function verifyInitData(initData, maxAgeSec = 7 * 86400) {
+  if (!initData || initData.length > 4096) return null;
+  const p = new URLSearchParams(initData);
+  const hash = p.get('hash'); if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return null;
+  p.delete('hash');
+  const dcs = [...p.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${k}=${v}`).join('\n');
+  const key = crypto.createHmac('sha256', 'WebAppData').update(token()).digest();
+  const calc = crypto.createHmac('sha256', key).update(dcs).digest('hex');
+  if (!crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hash))) return null;
+  const age = Date.now() / 1000 - Number(p.get('auth_date') || 0);
+  if (!(age < maxAgeSec)) return null;
+  try { const u = JSON.parse(p.get('user') || 'null'); return u && Number.isSafeInteger(u.id) ? u : null; } catch { return null; }
+}
+
 function isStart(text) { return /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+\S{0,64})?$/.test(text.trim()); }
 
 async function handle(u) {
@@ -103,6 +117,15 @@ async function setup() {
 
 module.exports = async (req, res) => {
   if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token())) { res.status(500).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN yo‘q' }); return; }
+  if (req.method === 'GET' && req.query?.sub === '1') {   // sayt: majburiy obuna tekshiruvi (Telegram initData bilan)
+    res.setHeader('Cache-Control', 'no-store');
+    const user = verifyInitData(String(req.headers['x-init-data'] || ''));
+    if (!user) { res.status(401).json({ ok: false, error: 'initData' }); return; }
+    const m = await isMember(user.id);
+    if (m === null) { res.status(503).json({ ok: false }); return; }
+    res.status(200).json({ ok: true, member: m });
+    return;
+  }
   if (req.method === 'GET') {
     if (req.query?.setup === '1') {
       try { res.status(200).json({ ok: true, ...(await setup()) }); }
