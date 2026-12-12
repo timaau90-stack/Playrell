@@ -69,7 +69,7 @@ function parseCaption(text) {
   const part = m ? Number(m[1] || m[2]) : 0;
   let base = title.replace(PART_RE, ' ').replace(/[\s,.:;|–—-]+$/u, '').replace(/^[\s,.:;|–—-]+/u, '').replace(/\s{2,}/g, ' ').trim() || title;
   const desc = rest
-    .filter(l => !/^(kod|code|код)\b/i.test(strip(l)) && !/t\.me\/|@\w{4,}/i.test(l) && !/^#/.test(l))
+    .filter(l => !/^(kod|code|код)\b/i.test(strip(l)) && !/t(?:elegram)?\.me\/|https?:\/\/|@\w{4,}/i.test(l) && !/^#/.test(l) && !/ulash|obuna|kanal(imiz|ga)|подпис|поделит/i.test(l))
     .join('\n');
   const ym = (rest.find(l => /yil|year|год/i.test(l)) || '').match(/\b(19[2-9]\d|20[0-4]\d)\b/) || desc.match(/\b(19[2-9]\d|20[0-4]\d)\b/);
   return { title: clean(base, 90), part, desc: clean(desc, 700), year: ym ? Number(ym[1]) : 0 };
@@ -178,7 +178,7 @@ function publicList(cat) {
     .filter(it => Object.keys(it.parts || {}).length)
     .sort((a, b) => (b.t || 0) - (a.t || 0))
     .map(it => ({
-      u: it.u, title: it.title, desc: it.desc || '',
+      u: it.u, title: it.title, desc: String(it.desc || '').split('\n').filter(l => !/t(?:elegram)?\.me\/|https?:\/\/|@\w{4,}/i.test(l) && !/ulash|obuna|kanal(imiz|ga)|подпис|поделит/i.test(l)).join('\n'),
       parts: Object.entries(it.parts).map(([n, id]) => [Number(n), id]).sort((a, b) => a[0] - b[0]),
       img: (it.poster || it.ext || it.thumb) ? String(it.poster || it.ext || it.thumb).slice(-10).replace(/[^A-Za-z0-9_.-]/g, '') : null,
       poster: !!(it.poster || it.ext)
