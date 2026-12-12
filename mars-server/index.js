@@ -1455,7 +1455,7 @@ export class MarsWorld {
       case 'ledger': return this.send(c, { t: 'ledger', l: (d.led || []).slice(-60).reverse() });
       // ---------- do'stga coin (qarz)
       case 'gift': {
-        const to = String(m.to), n = int(m.n);
+        const to = String(m.to), n = int(m.n), present = m.mode === 'gift';
         if (!d.friends.includes(to)) return this.toast(c, 'Coin faqat do‘stga beriladi.', false);
         if (!(n >= ECON.giftMin && n <= ECON.giftMax)) return this.toast(c, `${ECON.giftMin} dan ${ECON.giftMax} gacha bera olasiz.`, false);
         if (d.loan && !c.owner) return this.toast(c, 'Bank krediti yopilmaguncha coin berib bo‘lmaydi.', false);
@@ -1466,10 +1466,10 @@ export class MarsWorld {
         if (!c.owner && r.rGot + n > ECON.recvDay) { this.sus(d, 'gift', n); return this.toast(c, 'Do‘stingiz bugun juda ko‘p coin oldi — shubhali operatsiya to‘xtatildi.', false); }
         if (d.coins < n || !d.friends.includes(to)) return;
         d.coins -= n; if (!c.owner) d.gSent += n; r.coins += n; r.rGot += n; c.ledTag = 'gift';
-        d.lent = { ...(d.lent || {}), [to]: ((d.lent || {})[to] || 0) + n }; r.owe = { ...(r.owe || {}), [d.id]: ((r.owe || {})[d.id] || 0) + n };
+        if (!present) { d.lent = { ...(d.lent || {}), [to]: ((d.lent || {})[to] || 0) + n }; r.owe = { ...(r.owe || {}), [d.id]: ((r.owe || {})[d.id] || 0) + n }; }
         this.led(r, n, 'gift_in'); this.savePlayer(d); this.savePlayer(r); this.send(c, this.me(c));
-        const ro = this.online.get(to); if (ro) { if (ro.owner) r.coins = OWNER_COINS; this.send(ro, this.me(ro)); this.toast(ro, `💸 ${d.name} sizga ${n} tanga berdi (qarz). Xohlasangiz keyin qaytarasiz.`); }
-        return this.toast(c, `💸 ${r.name}ga ${n} tanga berildi. Qarz sifatida yozildi.`);
+        const ro = this.online.get(to); if (ro) { if (ro.owner) r.coins = OWNER_COINS; this.send(ro, this.me(ro)); this.toast(ro, present ? `🎁 ${d.name} sizga ${n} tanga sovg‘a qildi!` : `💸 ${d.name} sizga ${n} tanga berdi (qarz). Xohlasangiz keyin qaytarasiz.`); }
+        return this.toast(c, present ? `🎁 ${r.name}ga ${n} tanga sovg‘a qilindi.` : `💸 ${r.name}ga ${n} tanga berildi. Qarz sifatida yozildi.`);
       }
       case 'debt_pay': {
         const to = String(m.to), owe = (d.owe || {})[to] || 0; if (!owe) return;
