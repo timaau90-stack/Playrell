@@ -266,7 +266,7 @@ async function handle(u) {
     const m = cb.data.match(/^check:(\d{0,6})$/); if (!m) return;
     if (!await access(chat, cb.from.id, m[1] || null)) return;
     await send(chat, '✅ Obuna tasdiqlandi! Pastdagi menyudan foydalaning.', menu);
-    if (m[1]) await deliver(chat, m[1]); else await send(chat, 'Qayerdan boshlaymiz?', openButtons);
+    if (m[1]) await deliver(chat, m[1]);
     return;
   }
   const msg = u.message;
@@ -278,8 +278,8 @@ async function handle(u) {
   if (!st && !key && !code) { await send(chat, 'Pastdagi menyudan tanlang yoki kino kodini yuboring.', menu); return; }
   if (!await access(chat, msg.from.id, st?.code || code)) return;
   if (st) {
-    await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar va kinolar shu yerda.', menu);
-    if (st.code) await deliver(chat, st.code); else await send(chat, 'Qayerdan boshlaymiz?', openButtons);
+    await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar va kinolar shu yerda.\n\nPastdagi menyudan tanlang 👇', menu);
+    if (st.code) await deliver(chat, st.code);
     return;
   }
   if (code) { await deliver(chat, code); return; }
