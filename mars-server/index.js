@@ -134,6 +134,7 @@ const QUESTS = {
 };
 const Q_ALL = { coins: 100, xp: 80 };
 const ECON = { cap: 2500, loanCut: 0.5, loanMin: 500, loanMax: 3000, fee: 0.05, giftMin: 10, giftMax: 2000, giftDay: 3000, recvDay: 4000, rateWin: 300000, rateMax: 1200 };
+const LOAN_LIMIT = 2; // birinchi kredit + to'langach yana bitta
 const loanMaxOf = l => Math.min(ECON.loanMax, ECON.loanMin + 250 * (l - 1));
 const GARAGE = { base: 2, exp: [400, 900, 1800, 3500], kit: 45, kitHp: 50, wearM: 300, decals: { none: { name: 'Oddiy', price: 0 }, stripe: { name: 'Poyga chizig‘i', price: 120 }, twin: { name: 'Qo‘sh chiziq', price: 160 }, flame: { name: 'Olov naqshi', price: 220 }, gold: { name: 'Oltin bezak', price: 400 } } };
 const RACE2 = { laps: 2, max: 8, lobbyMs: 15000, countMs: 5000, runMs: 300000, tailMs: 60000, pay: [120, 70, 40], xp: [80, 60, 45], xpRest: 30, week: [600, 350, 200], champ: [1500, 900, 500], pts: [10, 6, 4], ptsRest: 1 };
@@ -356,7 +357,7 @@ export class MarsWorld {
     return { t: 'me', owner: !!c.owner, id: d.id, name: d.name, av: d.av, coins: d.coins, inv: d.inv, free, veh: d.veh, vcol: d.vcol || {}, vtune: d.vtune || {}, wear: d.wear || [], cur: c.v, code: d.code, plots: own, friends, daily: d.daily !== today(),
       jobs: d.jobs || {}, farm: { beds: f.beds, n: this.farmBeds(d), seeds: f.seeds, crops: f.crops, tech: f.tech }, mute: Math.max(0, Math.ceil(((d.muteUntil || 0) - Date.now()) / 1000)), ride: c.ride || null,
       job: j && { k: j.k, i: j.i, n: j.steps.length, x: st.x, z: st.z, act: st.act, hold: st.hold, r: st.r, veh: !!st.veh, label: st.label || '', quiz: st.quiz ? j.order : null, reward: j.reward },
-      lv: lvlOf(d.xp), xp: d.xp || 0, q: this.qDoc(d), loan: d.loan || null, loanMax: loanMaxOf(lvlOf(d.xp).l), owe: this.debtList(d.owe), lent: this.debtList(d.lent),
+      lv: lvlOf(d.xp), xp: d.xp || 0, q: this.qDoc(d), loan: d.loan || null, loanMax: loanMaxOf(lvlOf(d.xp).l), loanN: d.loanN || 0, loanLim: LOAN_LIMIT, owe: this.debtList(d.owe), lent: this.debtList(d.lent),
       gslots: this.gslots(d), vcount: this.vehCount(d), gx: d.gx || 0, kits: d.kits || 0, vhp: d.vhp || {}, vdec: d.vdec || {}, seen: d.seen || [], earned: d.eDay === today() ? (d.earned || 0) : 0,
       wins: d.wins || 0, rs: c.rsid || null, hold: Math.max(0, Math.ceil(((d.hold || 0) - Date.now()) / 60000)) };
   }
@@ -633,7 +634,7 @@ export class MarsWorld {
         if (c.ride) { const drv = this.online.get(c.ride); if (!drv || drv.house || !drv.v) this.rideOff(c); else { c.x = drv.x; c.z = drv.z; c.ry = drv.ry; c.t = Date.now(); } }
         if (c.house) { if (!houses.has(c.house)) houses.set(c.house, []); houses.get(c.house).push(c); }
       }
-      const snap = []; for (const c of this.online.values()) if (!c.house) snap.push([c.pid, +c.x.toFixed(2), +c.z.toFixed(2), +c.ry.toFixed(2), c.v || '', c.a, c.ride || '', c.seat || 0]);
+      const snap = []; for (const c of this.online.values()) if (!c.house) { if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) { c.x = SPAWN[0]; c.z = SPAWN[1]; } snap.push([c.pid, +c.x.toFixed(2), +c.z.toFixed(2), +(c.ry || 0).toFixed(2), c.v || '', c.a, c.ride || '', c.seat || 0]); }
       const s = JSON.stringify({ t: 's', p: snap });
       for (const c of this.online.values()) this.sendRaw(c, s);
       for (const list of houses.values()) { const hs = JSON.stringify({ t: 'hs', p: list.map(o => [o.pid, +(o.rx || 0).toFixed(2), +(o.rz || 5).toFixed(2), +(o.rry || 0).toFixed(2), o.rroom || 0, o.ra || 0]) }); for (const o of list) this.sendRaw(o, hs); }
@@ -774,9 +775,9 @@ export class MarsWorld {
         else if (to === 'ev') { const E = this.evNow().e; x = E.x + 4; z = E.z + 4; }
         else if (to === 'bank') { x = PLACES.bank.x - 4; z = PLACES.bank.z; }
         else if (to.startsWith('tr:')) { const ch = (this.chests || []).find(q => q[0] === int(to.slice(3))); if (!ch) return; x = ch[1] + 10; z = ch[2] + 10; }
-        else if (to.startsWith('gh:') && GREENHOUSES[int(to.slice(3))]) { const G2 = GREENHOUSES[int(to.slice(3))]; x = G2.x; z = G2.z + 6; }
+        else if (to.startsWith('gh:') && GREENHOUSES[int(to.slice(3))]) { const G2 = GREENHOUSES[int(to.slice(3))]; x = G2[0]; z = G2[1] + 7; }
         else if (to.startsWith('node:')) { const n = this.nodes[(int(to.slice(5)) || 0) % this.nodes.length]; x = n.x + 3; z = n.z + 3; }
-        if (x === null) return;
+        if (!Number.isFinite(x) || !Number.isFinite(z)) return;
         if (c.rsid && this.rs.get(c.rsid)?.st !== 'lobby') this.rsLeave(c);
         if (c.ride) this.rideOff(c, true);
         c.x = x; c.z = z; c.t = Date.now(); c.house = null;
@@ -1357,9 +1358,10 @@ export class MarsWorld {
         if (c.owner) return this.toast(c, 'Sizda tangalar cheksiz 🙂', false);
         const B = PLACES.bank; if (Math.hypot(c.x - B.x, c.z - B.z) > 30) return this.toast(c, 'Kredit PlayRell Bankda beriladi — Biznes tumanidagi osmono‘par binoga boring.', false);
         if (d.loan) return this.toast(c, 'Avvalgi kreditni yoping.', false);
+        if ((d.loanN || 0) >= LOAN_LIMIT) return this.toast(c, `Bank har bir o‘yinchiga ${LOAN_LIMIT} marta kredit beradi — siz limitdan foydalanib bo‘lgansiz.`, false);
         const mx = loanMaxOf(lvlOf(d.xp).l), n = Math.round(int(m.n) / 100) * 100;
         if (!(n >= ECON.loanMin && n <= mx)) return this.toast(c, `Kredit ${ECON.loanMin}–${mx} tanga oralig‘ida.`, false);
-        d.loan = { amt: n, left: n, at: Math.floor(Date.now() / 1000) }; d.coins += n; c.ledTag = 'loan_take';
+        d.loan = { amt: n, left: n, at: Math.floor(Date.now() / 1000) }; d.loanN = (d.loanN || 0) + 1; d.coins += n; c.ledTag = 'loan_take';
         this.savePlayer(d); this.send(c, this.me(c));
         return this.toast(c, `🏦 ${n} tanga kredit olindi! Kredit yopilguncha topgan pulingizning yarmi bankka o‘tadi.`);
       }
