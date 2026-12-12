@@ -55,18 +55,76 @@ async function mutate(fn) {
 
 const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b-\u001f<>]/g, '').trim().slice(0, n);
 const PART_RE = /(?:^|[\s,.:;|–—-])(\d{1,3})\s*[-–.]?\s*(?:qism|qisim|seriya|series|серия|часть)\b|(?:qism|seriya|серия|часть)\s*[-–:#№]?\s*(\d{1,3})\b/i;
+const LABEL_RE = /^(nomi|nom|kino|film|serial|name|название)\s*[:：-]\s*/i;
 function parseCaption(text) {
   const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (!lines.length) return null;
-  let title = lines[0].replace(/^[^\p{L}\p{N}«"“']+/u, '').replace(/#\S+/g, '').trim();
-  const m = title.match(PART_RE) || lines.slice(1, 3).join(' ').match(PART_RE);
+  const strip = l => l.replace(/^[^\p{L}\p{N}«"“']+/u, '').trim();
+  let ti = lines.findIndex(l => LABEL_RE.test(strip(l)));
+  if (ti < 0) ti = 0;
+  let title = strip(lines[ti]).replace(LABEL_RE, '').replace(/#\S+/g, '').trim();
+  const rest = lines.filter((_, i) => i !== ti);
+  const pl = rest.map(strip).find(l => /^(qism|seriya|qisim|серия|часть)\s*[:：-]/i.test(l));
+  const m = title.match(PART_RE) || (pl && pl.match(/(\d{1,3})/)) || rest.slice(0, 3).join(' ').match(PART_RE);
   const part = m ? Number(m[1] || m[2]) : 0;
   let base = title.replace(PART_RE, ' ').replace(/[\s,.:;|–—-]+$/u, '').replace(/^[\s,.:;|–—-]+/u, '').replace(/\s{2,}/g, ' ').trim() || title;
-  const desc = lines.slice(1)
-    .filter(l => !/^(kod|code|код)\b/i.test(l) && !/t\.me\/|@\w{4,}/i.test(l) && !/^#/.test(l))
+  const desc = rest
+    .filter(l => !/^(kod|code|код)\b/i.test(strip(l)) && !/t\.me\/|@\w{4,}/i.test(l) && !/^#/.test(l))
     .join('\n');
-  return { title: clean(base, 90), part, desc: clean(desc, 700) };
+  const ym = (rest.find(l => /yil|year|год/i.test(l)) || '').match(/\b(19[2-9]\d|20[0-4]\d)\b/) || desc.match(/\b(19[2-9]\d|20[0-4]\d)\b/);
+  return { title: clean(base, 90), part, desc: clean(desc, 700), year: ym ? Number(ym[1]) : 0 };
 }
+
+// ---- Afishani avtomatik topish: uz→en tarjima (MyMemory) + Vikipediya infobox rasmi ----
+const UA = { 'user-agent': 'ONEbot/1.0 (https://playrell.vercel.app)' };
+const jget = (url, ms = 5000) => fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.json() : null).catch(() => null);
+async function toEnglish(t) {
+  const j = await jget('https://api.mymemory.translated.net/get?langpair=uz|en&q=' + encodeURIComponent(t), 4000);
+  const x = j && j.responseData && j.responseData.translatedText;
+  return x && !/MYMEMORY|QUERY LENGTH/i.test(x) ? String(x).trim() : '';
+}
+async function wikiPoster(lang, query, year) {
+  const W = `https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&`;
+  const sr = await jget(W + 'action=query&list=search&srlimit=6&srprop=snippet&srsearch=' + encodeURIComponent(query));
+  const hits = (sr && sr.query && sr.query.search) || [];
+  const film = lang === 'ru' ? /фильм|сериал|мульт/i : /film|movie|series|miniseries|animated/i;
+  const ok = h => film.test(h.title + ' ' + h.snippet) && (!year || (h.title + ' ' + h.snippet).includes(String(year)));
+  const pick = hits.filter(ok).slice(0, 2);
+  for (const h of pick) {
+    const pg = await jget(W + 'action=query&prop=revisions&rvprop=content&rvslots=main&rvsection=0&titles=' + encodeURIComponent(h.title));
+    const wt = pg && pg.query && pg.query.pages && pg.query.pages[0] && pg.query.pages[0].revisions && pg.query.pages[0].revisions[0].slots.main.content || '';
+    const im = wt.match(/\|\s*(?:image|poster|Постер|Изображение)\s*=\s*(?:\[\[)?(?:File:|Файл:|Image:)?([^\n|\]<]+\.(?:jpe?g|png|webp|gif))/i);
+    if (!im) continue;
+    const ii = await jget(W + 'action=query&prop=imageinfo&iiprop=url&iiurlwidth=600&titles=' + encodeURIComponent('File:' + im[1].trim()));
+    const inf = ii && ii.query && ii.query.pages && ii.query.pages[0] && ii.query.pages[0].imageinfo && ii.query.pages[0].imageinfo[0];
+    const url = inf && (inf.thumburl || inf.url);
+    if (url && /^https:\/\/upload\.wikimedia\.org\//.test(url)) return url.split('?')[0];
+  }
+  return '';
+}
+async function findPoster(title, year) {
+  const y = year ? ' ' + year : '';
+  const en = await toEnglish(title);
+  for (const [lang, q] of [['en', en && `${en}${y} film`], ['en', `${title}${y} film`], ['ru', en && `${en}${y} фильм`]]) {
+    if (!q) continue;
+    let q2 = q;
+    if (lang === 'ru') { const j = await jget('https://api.mymemory.translated.net/get?langpair=uz|ru&q=' + encodeURIComponent(title), 4000); const r = j && j.responseData && j.responseData.translatedText; if (!r) continue; q2 = `${r}${y} фильм`; }
+    const u = await wikiPoster(lang, q2, year);
+    if (u) return u;
+  }
+  return '';
+}
+async function autoPoster(title) {
+  try {
+    const { cat } = await read(true);
+    const it = cat && cat.items[keyOf(title)];
+    if (!it || it.poster || it.ext || (it.extTry && Date.now() - it.extTry < 864e5)) return '';
+    const url = await Promise.race([findPoster(it.title, it.year || 0), new Promise(r => setTimeout(() => r(''), 7000))]);
+    await mutate(c => { const x = c.items[keyOf(title)]; if (!x) return false; x.extTry = Date.now(); if (url && !x.poster) x.ext = url; return true; });
+    return url;
+  } catch (e) { console.error('poster', e && e.message); return ''; }
+}
+
 const keyOf = t => String(t).toLocaleLowerCase('uz').normalize('NFKC').replace(/[‘’ʻʼ`'"«»“”]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function detach(cat, id) {
@@ -103,6 +161,7 @@ function applyPost(cat, post) {
   if (!it) return null;
   it.title = cap.title; it.t = Date.now();
   if (cap.desc) it.desc = cap.desc;
+  if (cap.year) it.year = cap.year;
   if (video) {
     it.parts[String(cap.part)] = id;
     const th = video.thumbnail || video.thumb;
@@ -121,11 +180,11 @@ function publicList(cat) {
     .map(it => ({
       u: it.u, title: it.title, desc: it.desc || '',
       parts: Object.entries(it.parts).map(([n, id]) => [Number(n), id]).sort((a, b) => a[0] - b[0]),
-      img: (it.poster || it.thumb) ? String(it.poster || it.thumb).slice(-10).replace(/[^A-Za-z0-9_-]/g, '') : null,
-      poster: !!it.poster
+      img: (it.poster || it.ext || it.thumb) ? String(it.poster || it.ext || it.thumb).slice(-10).replace(/[^A-Za-z0-9_.-]/g, '') : null,
+      poster: !!(it.poster || it.ext)
     }));
 }
-const store = { read, mutate, applyPost, detach, publicList, parseCaption };
+const store = { read, mutate, applyPost, detach, publicList, parseCaption, autoPoster, findPoster };
 
 const SITE = 'https://playrell.vercel.app/';
 const NEWS = '@onegame_news';                 // majburiy obuna kanali (bot admin bo'lishi kerak)
@@ -241,7 +300,8 @@ async function kinoPost(post) {
     try { await api('deleteMessage', { chat_id: post.chat.id, message_id: post.message_id }); } catch {}
     return;
   }
-  await store.mutate(c => store.applyPost(c, post));
+  const { out } = await store.mutate(c => store.applyPost(c, post));
+  if (out && out.kind === 'video') await store.autoPoster(out.title);
 }
 async function isKinoAdmin(user_id) {
   try { const m = await api('getChatMember', { chat_id: KINO, user_id }); return m.status === 'creator' || m.status === 'administrator'; } catch { return false; }
@@ -254,7 +314,8 @@ async function handle(u) {
   if (fw && fw.chat?.type === 'private' && fo && fo.type === 'channel' && isKino(fo.chat) && Number.isSafeInteger(fo.message_id)) {
     if (!await isKinoAdmin(fw.from.id)) { await send(fw.chat.id, 'Bu funksiya faqat kino kanali adminlari uchun.'); return; }
     const { out } = await store.mutate(c => store.applyPost(c, { ...fw, message_id: fo.message_id }));
-    await send(fw.chat.id, out ? `✅ Saytga qo‘shildi: ${out.title}${out.kind === 'poster' ? ' (afisha)' : out.part ? ` — ${out.part}-qism` : ''}\nKod: ${fo.message_id}` : '⚠️ Qo‘shilmadi: postda video/rasm va izoh (kino nomi) bo‘lishi kerak.');
+    const auto = out && out.kind === 'video' ? await store.autoPoster(out.title) : '';
+    await send(fw.chat.id, out ? `✅ Saytga qo‘shildi: ${out.title}${out.kind === 'poster' ? ' (afisha)' : out.part ? ` — ${out.part}-qism` : ''}\nKod: ${fo.message_id}${auto ? '\n🖼 Afisha avtomatik topildi.' : ''}` : '⚠️ Qo‘shilmadi: postda video/rasm va izoh (kino nomi) bo‘lishi kerak.');
     return;
   }
   const cb = u.callback_query;
@@ -311,6 +372,14 @@ module.exports = async (req, res) => {
     if (img) {
       const u = Number(img);
       const it = cat && Object.values(cat.items).find(x => x.u === u);
+      if (it && !it.poster && it.ext) {
+        const f = await fetch(it.ext, { headers: UA, signal: AbortSignal.timeout(8000) });
+        if (!f.ok) { res.status(404).end(); return; }
+        res.setHeader('Content-Type', f.headers.get('content-type') || 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
+        res.status(200).send(Buffer.from(await f.arrayBuffer()));
+        return;
+      }
       const fid = it && (it.poster || it.thumb);
       if (!fid || !token()) { res.status(404).end(); return; }
       const g = await fetch(`https://api.telegram.org/bot${token()}/getFile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file_id: fid }), signal: AbortSignal.timeout(8000) }).then(r => r.json());
@@ -347,3 +416,4 @@ module.exports = async (req, res) => {
   try { if (u) await handle(u); } catch (e) { console.error('bot error', e.code || e.message); }
   res.status(200).json({ ok: true });
 };
+module.exports.store = store;
