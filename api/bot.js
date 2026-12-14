@@ -6,12 +6,13 @@ const crypto = require('crypto');
 const SITE = 'https://playrell.vercel.app/';
 const NEWS = '@onegame_news';                 // majburiy obuna kanali (bot admin bo'lishi kerak)
 const NEWS_URL = 'https://t.me/onegame_news';
+const SUPPORT_URL = 'https://t.me/by_timur';   // qo'llab-quvvatlash
 const HOOK = 'https://playrell.vercel.app/api/bot';
 
 const ICONS = { start: '5199918773578016345', channel: '5415999505952705793', check: '5325536405093384220' };
-const LABEL = { start: 'Boshlash', mafia: 'Mafia', mars: 'Mars' };
-const EMOJI = { start: '🚀', mafia: '🕵️', mars: '🪐', channel: '📢', check: '✅' };
-const URLS = { start: SITE, mafia: SITE + 'mafia-lobby/index.html', mars: SITE + 'mars/' };
+const LABEL = { start: 'Boshlash', mafia: 'Mafia', mars: 'Mars', home: 'ONE HOME', recipes: 'Retseptlar', stiker: 'Stiker va emoji', support: 'Qo‘llab-quvvatlash' };
+const EMOJI = { start: '🚀', mafia: '🕵️', mars: '🪐', home: '🏠', recipes: '🍲', stiker: '✨', support: '💬', channel: '📢', check: '✅' };
+const URLS = { start: SITE, mafia: SITE + 'mafia-lobby/index.html', mars: SITE + 'mars/', home: SITE + 'home/', recipes: SITE + '#recipes', stiker: SITE + 'stiker/' };
 
 const token = () => process.env.TELEGRAM_BOT_TOKEN || '';
 const secret = () => crypto.createHmac('sha256', token()).update('one-bot-webhook').digest('hex').slice(0, 48);
@@ -32,7 +33,7 @@ function btn(key, extra = {}, premium = true, style = 'primary') {
   return { ...extra, text: icon ? label : `${EMOJI[key]} ${label}`, style, ...(icon ? { icon_custom_emoji_id: ICONS[key] } : {}) };
 }
 function menu(p) {
-  return { keyboard: [[btn('start', {}, p)], [btn('mafia', {}, p), btn('mars', {}, p)]], resize_keyboard: true, is_persistent: true };
+  return { keyboard: [[btn('start', {}, p)], [btn('mafia', {}, p), btn('mars', {}, p)], [btn('home', {}, p), btn('recipes', {}, p)], [btn('stiker', {}, p), btn('support', {}, p)]], resize_keyboard: true, is_persistent: true };
 }
 function subKeyboard(p) {
   return { inline_keyboard: [
@@ -97,10 +98,16 @@ async function handle(u) {
   const st = isStart(text);
   const key = Object.keys(LABEL).find(k => text === LABEL[k] || text === `${EMOJI[k]} ${LABEL[k]}`);
   if (!st && !key) { await send(chat, 'Pastdagi menyudan tanlang 👇', menu); return; }
+  if (key === 'support') {   // obunasiz ham ochiq
+    await send(chat, '💬 Savol, taklif yoki to‘lov bo‘yicha yordam kerakmi?\nAdminga yozing — tez orada javob beramiz.', p => ({ inline_keyboard: [[btn('support', { text: 'Adminga yozish', url: SUPPORT_URL }, p, 'success')]] }));
+    return;
+  }
   if (!await access(chat, msg.from.id)) return;
   if (st) { await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar shu yerda.\n\nPastdagi menyudan tanlang 👇', menu); return; }
-  const titles = { start: '🚀 ONE platformasini oching:', mafia: '🕵️ Mafia — do‘stlar bilan onlayn o‘ynang:', mars: '🪐 ONE MARS — umumiy 3D Mars shahri:' };
-  await send(chat, titles[key], p => ({ inline_keyboard: [[btn(key, { text: key === 'start' ? 'ONE’ni ochish' : `${LABEL[key]}ni ochish`, web_app: { url: URLS[key] } }, p)]] }));
+  const titles = { start: '🚀 ONE platformasini oching:', mafia: '🕵️ Mafia — do‘stlar bilan onlayn o‘ynang:', mars: '🪐 ONE MARS — umumiy 3D Mars shahri:',
+    home: '🏠 ONE HOME — 2D/3D uy, interyer va hovli loyihalash:', recipes: '🍲 50 ta retsept — o‘zbek va dunyo taomlari:', stiker: '✨ Stiker va emoji — o‘zingiznikini yarating:' };
+  const open = { start: 'ONE’ni ochish', home: 'ONE HOME’ni ochish', recipes: 'Retseptlarni ochish', stiker: 'Stikerlarni ochish' };
+  await send(chat, titles[key], p => ({ inline_keyboard: [[btn(key, { text: open[key] || `${LABEL[key]}ni ochish`, web_app: { url: URLS[key] } }, p)]] }));
 }
 
 async function setup() {
