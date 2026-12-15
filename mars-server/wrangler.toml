@@ -1,5 +1,5 @@
 name = "playrell-mars"
-main = "index.js"
+main = "qr-main.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
@@ -7,6 +7,14 @@ workers_dev = true
 name = "WORLD"
 class_name = "MarsWorld"
 
+[[durable_objects.bindings]]
+name = "QR"
+class_name = "OneQR"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MarsWorld"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["OneQR"]
