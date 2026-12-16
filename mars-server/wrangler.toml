@@ -15,6 +15,10 @@ class_name = "OneQR"
 name = "TERR"
 class_name = "OneTerritory"
 
+[[durable_objects.bindings]]
+name = "CV"
+class_name = "OneCV"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MarsWorld"]
@@ -26,3 +30,7 @@ new_sqlite_classes = ["OneQR"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["OneTerritory"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["OneCV"]
