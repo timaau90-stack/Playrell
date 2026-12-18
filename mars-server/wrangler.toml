@@ -27,6 +27,10 @@ class_name = "OneFin"
 name = "HALAL"
 class_name = "OneHalal"
 
+[[durable_objects.bindings]]
+name = "JOBS"
+class_name = "OneJobs"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MarsWorld"]
@@ -50,3 +54,7 @@ new_sqlite_classes = ["OneFin"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["OneHalal"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["OneJobs"]
