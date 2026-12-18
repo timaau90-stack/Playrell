@@ -53,6 +53,16 @@ import {
   STR,
   AST
 } from './jobs-util.js';
+import {
+  REGIONS,
+  CATEGORIES,
+  SCHEDULES,
+  WORK,
+  EXPERIENCE,
+  START,
+  APP_STATUS,
+  PRODUCTS
+} from './jobs-data.js';
 import { OPS } from './jobs-ops.js';
 
 // ---------- Worker kirish nuqtasi ----------
@@ -284,7 +294,7 @@ export class OneJobs {
     const url = new URL(req.url),
       op = url.pathname.slice(1);
     try {
-      if (op.startsWith('__file/')) return this.file(op.slice(7), url.searchParams);
+      if (op.startsWith('__file/')) return await this.file(op.slice(7), url.searchParams);
       const uid = uidOk(req.headers.get('X-Uid'));
       if (!uid) return fail(401, 'auth', 'Telegram orqali kiring');
       if (op === '__ws') return this.ws(uid);
