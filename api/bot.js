@@ -8,6 +8,7 @@ const NEWS = '@onegame_news';                 // majburiy obuna kanali (bot admi
 const NEWS_URL = 'https://t.me/onegame_news';
 const SUPPORT_URL = 'https://t.me/by_timur';   // qo'llab-quvvatlash
 const HOOK = 'https://playrell.vercel.app/api/bot';
+const GM_URL = 'https://playrell-mars.timaau90.workers.dev/gm/update'; // guruh Mafia (Cloudflare DO)
 
 const ICONS = { start: '5199918773578016345', channel: '5415999505952705793', check: '5325536405093384220' };
 const LABEL = { start: 'Boshlash', mafia: 'Mafia', mars: 'Mars', home: 'ONE HOME', recipes: 'Retseptlar', stiker: 'Stiker va emoji', support: 'Qo‘llab-quvvatlash' };
@@ -35,10 +36,14 @@ function btn(key, extra = {}, premium = true, style = 'primary') {
 function menu(p) {
   return { keyboard: [[btn('start', {}, p)], [btn('mafia', {}, p), btn('mars', {}, p)], [btn('home', {}, p), btn('recipes', {}, p)], [btn('stiker', {}, p), btn('support', {}, p)]], resize_keyboard: true, is_persistent: true };
 }
-function subKeyboard(p) {
+// Boshqaruv tugmasi faqat admin chatidagi menyuda ko'rinadi (tekshiruv serverda ham qayta qilinadi).
+const ADMIN_LABEL = '⚙️ Boshqaruv';
+function menuAdm(p) { const m = menu(p); m.keyboard.push([{ text: ADMIN_LABEL }]); return m; }
+const admins = () => String(process.env.ADMIN_IDS || '').split(/[\s,]+/).filter(x => /^\d{3,16}$/.test(x));
+function subKeyboard(p, after = '') {
   return { inline_keyboard: [
     [btn('channel', { text: 'Kanalga obuna bo‘lish', url: NEWS_URL }, p)],
-    [btn('check', { text: 'Tekshirish', callback_data: 'check' }, p, 'success')]
+    [btn('check', { text: 'Tekshirish', callback_data: after ? 'check:' + after : 'check' }, p, 'success')]
   ] };
 }
 
@@ -55,11 +60,11 @@ async function isMember(user_id) {
   } catch { return null; }
 }
 
-async function access(chat, user) {
+async function access(chat, user, after = '') {
   const ok = await isMember(user);
   if (ok === null) { await send(chat, 'Obunani hozir tekshirib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.'); return false; }
   if (!ok) {
-    await send(chat, '👋 ONE’ga xush kelibsiz!\n\nBotdan foydalanish uchun kanalimizga obuna bo‘ling va «Tekshirish» tugmasini bosing.', subKeyboard);
+    await send(chat, '👋 ONE’ga xush kelibsiz!\n\nBotdan foydalanish uchun kanalimizga obuna bo‘ling va «Tekshirish» tugmasini bosing.', p => subKeyboard(p, after));
     return false;
   }
   return true;
@@ -79,31 +84,59 @@ function verifyInitData(initData, maxAgeSec = 7 * 86400) {
   try { const u = JSON.parse(p.get('user') || 'null'); return u && Number.isSafeInteger(u.id) ? u : null; } catch { return null; }
 }
 
+// Guruh Mafia: yangilanish Cloudflare'dagi o'yin serveriga imzo bilan uzatiladi (X-Sig = HMAC(token, body)).
+async function gm(payload, ms = 8500) {
+  const body = JSON.stringify({ ...payload, admins: admins() });
+  const sig = crypto.createHmac('sha256', token()).update(body).digest('hex');
+  try {
+    const r = await fetch(GM_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sig': sig }, body, signal: AbortSignal.timeout(ms) });
+    return await r.json().catch(() => ({}));
+  } catch (e) { console.error('gm forward', e.message); return {}; }
+}
+async function gmJoin(chat, user, group, M = menu) {
+  const r = await gm({ kind: 'join', user, chat: group });
+  await send(chat, r.text || 'O‘yin serveri javob bermadi. Birozdan keyin qayta urinib ko‘ring.', M);
+}
+const isGroup = c => c?.type === 'group' || c?.type === 'supergroup';
+
 function isStart(text) { return /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+\S{0,64})?$/.test(text.trim()); }
 
 async function handle(u) {
+  if (u.my_chat_member) { if (isGroup(u.my_chat_member.chat)) await gm({ my_chat_member: u.my_chat_member }); return; }
+  if (u.callback_query && /^(gm|adm):/.test(String(u.callback_query.data || ''))) { await gm({ callback_query: u.callback_query }); return; }
+  if (u.message && isGroup(u.message.chat)) { await gm({ message: u.message }); return; }
   const cb = u.callback_query;
   if (cb) {
     const chat = cb.message?.chat?.id;
     if (cb.message?.chat?.type !== 'private' || !Number.isSafeInteger(chat) || cb.from?.id !== chat || typeof cb.data !== 'string') return;
     try { await api('answerCallbackQuery', { callback_query_id: cb.id }); } catch {}
     if (cb.data !== 'check' && !/^check:/.test(cb.data)) return;
-    if (!await access(chat, cb.from.id)) return;
-    await send(chat, '✅ Obuna tasdiqlandi! Pastdagi menyudan foydalaning.', menu);
+    const after = /^check:(gm_-?\d{5,20})$/.exec(cb.data)?.[1] || '';
+    if (!await access(chat, cb.from.id, after)) return;
+    if (after) { await gmJoin(chat, cb.from, after.slice(3)); return; }
+    const me = await gm({ kind: 'seen', user: cb.from }, 3000);
+    await send(chat, '✅ Obuna tasdiqlandi! Pastdagi menyudan foydalaning.', me.admin ? menuAdm : menu);
     return;
   }
   const msg = u.message;
-  if (!msg || msg.chat?.type !== 'private' || !Number.isSafeInteger(msg.chat.id) || msg.from?.id !== msg.chat.id || typeof msg.text !== 'string') return;
-  const chat = msg.chat.id, text = msg.text.trim();
-  const st = isStart(text);
-  const key = Object.keys(LABEL).find(k => text === LABEL[k] || text === `${EMOJI[k]} ${LABEL[k]}`);
-  if (!st && !key) { await send(chat, 'Pastdagi menyudan tanlang 👇', menu); return; }
+  if (!msg || msg.chat?.type !== 'private' || !Number.isSafeInteger(msg.chat.id) || msg.from?.id !== msg.chat.id) return;
+  const chat = msg.chat.id, text = typeof msg.text === 'string' ? msg.text.trim() : '';
+  const st = !!text && isStart(text);
+  const key = text ? Object.keys(LABEL).find(k => text === LABEL[k] || text === `${EMOJI[k]} ${LABEL[k]}`) : undefined;
+  // Serverda: foydalanuvchi statistikaga yoziladi; admin paneli / hammaga xabar qoralamasi; guruh Mafia jamoa chati.
+  const r = await gm({ kind: 'seen', user: msg.from, text, mid: msg.message_id, plain: !st && !key, menuKey: !!key || st });
+  const M = r.admin ? menuAdm : menu;
+  if (r.handled) { if (r.text) await send(chat, r.text); return; }
+  if (!text) return;
+  if (!st && !key) { await send(chat, 'Pastdagi menyudan tanlang 👇', M); return; }
   if (key === 'support') {   // obunasiz ham ochiq
     await send(chat, '💬 Savol, taklif yoki to‘lov bo‘yicha yordam kerakmi?\nAdminga yozing — tez orada javob beramiz.', p => ({ inline_keyboard: [[btn('support', { text: 'Adminga yozish', url: SUPPORT_URL }, p, 'success')]] }));
     return;
   }
-  if (!await access(chat, msg.from.id)) return;
-  if (st) { await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar shu yerda.\n\nPastdagi menyudan tanlang 👇', menu); return; }
+  const gmChat = st && /^\/start(?:@\S+)?\s+gm_(-?\d{5,20})$/.exec(text)?.[1];
+  if (!await access(chat, msg.from.id, gmChat ? 'gm_' + gmChat : '')) return;
+  if (gmChat) { await gmJoin(chat, msg.from, gmChat, M); return; }
+  if (st) { await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar shu yerda.\n\nPastdagi menyudan tanlang 👇', M); return; }
   const titles = { start: '🚀 ONE platformasini oching:', mafia: '🕵️ Mafia — do‘stlar bilan onlayn o‘ynang:', mars: '🪐 ONE MARS — umumiy 3D Mars shahri:',
     home: '🏠 ONE HOME — 2D/3D uy, interyer va hovli loyihalash:', recipes: '🍲 50 ta retsept — o‘zbek va dunyo taomlari:', stiker: '✨ Stiker va emoji — o‘zingiznikini yarating:' };
   const open = { start: 'ONE’ni ochish', home: 'ONE HOME’ni ochish', recipes: 'Retseptlarni ochish', stiker: 'Stikerlarni ochish' };
@@ -113,9 +146,17 @@ async function handle(u) {
 async function setup() {
   const out = {};
   const me = await api('getMe'); out.bot = '@' + me.username;
-  await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query'], max_connections: 40 });
+  await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query', 'my_chat_member'], max_connections: 40 });
   out.webhook = 'ok';
   await api('setMyCommands', { commands: [{ command: 'start', description: 'Botni ishga tushirish' }] }); out.commands = 'ok';
+  try {
+    await api('setMyCommands', { scope: { type: 'all_group_chats' }, commands: [
+      { command: 'mafia', description: 'Yangi Mafia o‘yini' }, { command: 'boshlash', description: 'O‘yinni darhol boshlash' },
+      { command: 'uzaytir', description: 'Ro‘yxat vaqtini uzaytirish' }, { command: 'ovoz', description: 'Ovoz berishga o‘tish' },
+      { command: 'chiqish', description: 'Ro‘yxatdan chiqish' }, { command: 'bekor', description: 'O‘yinni bekor qilish' },
+      { command: 'qoidalar', description: 'Qoidalar va rollar' }, { command: 'reyting', description: 'Guruh reytingi' }] });
+    out.guruh_buyruqlari = 'ok';
+  } catch (e) { out.guruh_buyruqlari = 'xato ' + e.code; }
   try { await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'ONE', web_app: { url: SITE } } }); out.menuButton = 'ok'; } catch (e) { out.menuButton = 'xato ' + e.code; }
   try { const m = await api('getChatMember', { chat_id: NEWS, user_id: me.id }); out.obuna_kanali = m.status === 'administrator' ? 'bot admin ✅' : 'bot admin emas ❌ (' + m.status + ')'; }
   catch (e) { out.obuna_kanali = 'kanal topilmadi yoki bot qo‘shilmagan ❌ (' + e.code + ')'; }
@@ -128,7 +169,7 @@ module.exports = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const user = verifyInitData(String(req.headers['x-init-data'] || ''));
     if (!user) { res.status(401).json({ ok: false, error: 'initData' }); return; }
-    const m = await isMember(user.id);
+    const [m] = await Promise.all([isMember(user.id), gm({ kind: 'seen', user, src: 'app' }, 1500)]);   // sayt ochilishi statistikaga
     if (m === null) { res.status(503).json({ ok: false }); return; }
     res.status(200).json({ ok: true, member: m });
     return;
