@@ -124,7 +124,16 @@ export const Hub = {
   // javob: { admin, handled, text }
   async hubSeen(u) {
     const user = u.user || {};
+    const fresh = /^\d{1,16}$/.test(String(user.id || '')) && !this.row('SELECT 1 FROM bot_users WHERE uid=?', String(user.id));
     this.hubTouch(user, u.src === 'app' ? 'app' : 'bot');
+    // Sovg‘a ruletkasi: /start r_<id> — faqat botga birinchi marta kirgan foydalanuvchi taklif hisoblanadi
+    const ref = fresh && u.src !== 'app' && /^\/start(?:@\S+)?\s+r_(\d{3,16})$/.exec(String(u.text || '').trim());
+    if (ref && this.env.RUL) {
+      const stub = this.env.RUL.get(this.env.RUL.idFromName('one-rul-1'));
+      await stub
+        .fetch('https://rul/bot', { method: 'POST', body: JSON.stringify({ kind: 'ref', user: { id: user.id }, ref: ref[1] }) })
+        .catch(() => {});
+    }
     if (u.src === 'app') return { admin: false };
     const admin = this.hubIsAdmin(user, u.admins);
     const text = typeof u.text === 'string' ? u.text.trim() : '';
@@ -203,7 +212,10 @@ export const Hub = {
   },
   hubPanelKb() {
     const bc = this.kv('bc');
-    const rows = [[{ text: '🔄 Yangilash', callback_data: 'adm:stats' }]];
+    const rows = [
+      [{ text: '🔄 Yangilash', callback_data: 'adm:stats' }],
+      [{ text: '🎡 Ruletka boshqaruvi', web_app: { url: 'https://playrell.vercel.app/ruletka/?adm=1' } }]
+    ];
     if (bc && bc.status === 'run')
       rows.push([{ text: '⏹ Xabar yuborishni to‘xtatish', callback_data: 'adm:stop' }]);
     else rows.push([{ text: '📢 Hammaga xabar yuborish', callback_data: 'adm:new' }]);
