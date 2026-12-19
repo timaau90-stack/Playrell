@@ -99,10 +99,36 @@ async function gmJoin(chat, user, group, M = menu) {
 }
 const isGroup = c => c?.type === 'group' || c?.type === 'supergroup';
 
+// Kanal reaksiyasi: bot kanalga admin qilinsa, har yangi postga 1 ta reaksiya (Telegram: bot postga faqat 1 ta qo‘ya oladi).
+// Kanalda shu emoji o‘chirilgan bo‘lsa — navbatdagisi sinab ko‘riladi.
+const REACT = ['❤', '🔥', '🥰'];
+async function channelReact(p) {
+  const chat_id = p.chat?.id, message_id = p.message_id;
+  if (!Number.isSafeInteger(chat_id) || !Number.isSafeInteger(message_id)) return;
+  const seed = String(p.media_group_id || message_id);   // albomdagi har rasm uchun bir xil emoji
+  let h = 0; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const order = REACT.map((_, i) => REACT[(h + i) % REACT.length]);
+  for (const emoji of order) {
+    try { await api('setMessageReaction', { chat_id, message_id, reaction: [{ type: 'emoji', emoji }] }); return; }
+    catch (e) { if (e.code !== 400 || !/REACTION/i.test(e.desc)) return; }
+  }
+}
+async function channelJoined(m) {
+  if (m.chat?.type !== 'channel' || !Number.isSafeInteger(m.from?.id)) return;
+  const was = m.old_chat_member?.status, now = m.new_chat_member?.status;
+  if (now !== 'administrator' || was === 'administrator') return;
+  try { await api('sendMessage', { chat_id: m.from.id, text: `✅ ONE bot «${String(m.chat.title || 'kanal').slice(0, 60)}» kanaliga admin qilindi.\n\nEndi kanalga tashlangan har bir yangi postga avtomatik ❤️ 🔥 yoki 🥰 reaksiya qo‘yiladi.\n\nEslatma: kanal sozlamalarida reaksiyalar yoqilgan bo‘lishi kerak.` }); } catch {}
+}
+
 function isStart(text) { return /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+\S{0,64})?$/.test(text.trim()); }
 
 async function handle(u) {
-  if (u.my_chat_member) { if (isGroup(u.my_chat_member.chat)) await gm({ my_chat_member: u.my_chat_member }); return; }
+  if (u.channel_post) { await channelReact(u.channel_post); return; }
+  if (u.my_chat_member) {
+    if (isGroup(u.my_chat_member.chat)) await gm({ my_chat_member: u.my_chat_member });
+    else if (u.my_chat_member.chat?.type === 'channel') await channelJoined(u.my_chat_member);
+    return;
+  }
   if (u.callback_query && /^(gm|adm):/.test(String(u.callback_query.data || ''))) { await gm({ callback_query: u.callback_query }); return; }
   if (u.message && isGroup(u.message.chat)) { await gm({ message: u.message }); return; }
   const cb = u.callback_query;
@@ -146,7 +172,7 @@ async function handle(u) {
 async function setup() {
   const out = {};
   const me = await api('getMe'); out.bot = '@' + me.username;
-  await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query', 'my_chat_member'], max_connections: 40 });
+  await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query', 'my_chat_member', 'channel_post'], max_connections: 40 });
   out.webhook = 'ok';
   await api('setMyCommands', { commands: [{ command: 'start', description: 'Botni ishga tushirish' }] }); out.commands = 'ok';
   try {
