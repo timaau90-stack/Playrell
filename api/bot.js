@@ -120,6 +120,24 @@ async function channelJoined(m) {
   try { await api('sendMessage', { chat_id: m.from.id, text: `✅ ONE bot «${String(m.chat.title || 'kanal').slice(0, 60)}» kanaliga admin qilindi.\n\nEndi kanalga tashlangan har bir yangi postga avtomatik ❤️ 🔥 yoki 🥰 reaksiya qo‘yiladi.\n\nEslatma: kanal sozlamalarida reaksiyalar yoqilgan bo‘lishi kerak.` }); } catch {}
 }
 
+// Yangi o‘zbek lotin alifbosi (O‘RQ-1184, 21.10.2026; 22.04.2027 dan kuchga kiradi):
+// o‘ → ö, g‘ → ğ, sh → ş, ch → ç; qolgan harflar, ng va tutuq belgisi (ʼ) o‘zgarmaydi.
+// Havola, e-mail, @username va /buyruqlar o‘zgartirilmaydi.
+const APOS = "'‘’ʻʼ`´";
+const KEEP = /(https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|@[A-Za-z0-9_]{3,}|(?<![\w])\/[A-Za-z0-9_]+)/;
+function convPart(t) {
+  return t
+    .replace(new RegExp(`([OoGg])[${APOS}]`, 'g'), (m, c) => ({ O: 'Ö', o: 'ö', G: 'Ğ', g: 'ğ' })[c])
+    .replace(/([Ss])([Hh])/g, (m, a) => (a === 'S' ? 'Ş' : 'ş'))
+    .replace(/([Cc])([Hh])/g, (m, a) => (a === 'C' ? 'Ç' : 'ç'));
+}
+function toNewAlphabet(text) {
+  return text.split(KEEP).map((part, i) => (i % 2 ? part : convPart(part))).join('');
+}
+const hasLatin = t => /[A-Za-z]/.test(t);
+const hasCyr = t => /[\u0400-\u04FF]/.test(t);
+const ALIFBO_HELP = '🔤 Yangi o‘zbek alifbosi\n\nLotincha matn yuboring — yangi alifboga o‘girib beraman:\nO‘ → Ö · G‘ → Ğ · Sh → Ş · Ch → Ç\n\nMasalan: «O‘zbekiston — go‘zal shahar va choy» → «Özbekiston — gözal şahar va çoy»';
+
 function isStart(text) { return /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+\S{0,64})?$/.test(text.trim()); }
 
 async function handle(u) {
@@ -154,7 +172,19 @@ async function handle(u) {
   const M = r.admin ? menuAdm : menu;
   if (r.handled) { if (r.text) await send(chat, r.text); return; }
   if (!text) return;
-  if (!st && !key) { await send(chat, 'Pastdagi menyudan tanlang 👇', M); return; }
+  if (!st && !key) {
+    // Lotincha matn → yangi alifbo (obuna sharti bilan)
+    if (/^\/alifbo(?:@\S+)?$/i.test(text)) { if (await access(chat, msg.from.id)) await send(chat, ALIFBO_HELP, M); return; }
+    if (text.startsWith('/') || !hasLatin(text)) {
+      await send(chat, hasCyr(text) ? 'Lotin yozuvida yuboring — yangi alifboga o‘girib beraman.' : 'Pastdagi menyudan tanlang 👇', M);
+      return;
+    }
+    if (!await access(chat, msg.from.id)) return;
+    const out = toNewAlphabet(text);
+    if (out === text) { await send(chat, 'Bu matnda o‘zgaradigan harf yo‘q (o‘, g‘, sh, ch) ✅', M); return; }
+    await api('sendMessage', { chat_id: chat, text: out.slice(0, 4096), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+    return;
+  }
   if (key === 'support') {   // obunasiz ham ochiq
     await send(chat, '💬 Savol, taklif yoki to‘lov bo‘yicha yordam kerakmi?\nAdminga yozing — tez orada javob beramiz.', p => ({ inline_keyboard: [[btn('support', { text: 'Adminga yozish', url: SUPPORT_URL }, p, 'success')]] }));
     return;
@@ -162,7 +192,7 @@ async function handle(u) {
   const gmChat = st && /^\/start(?:@\S+)?\s+gm_(-?\d{5,20})$/.exec(text)?.[1];
   if (!await access(chat, msg.from.id, gmChat ? 'gm_' + gmChat : '')) return;
   if (gmChat) { await gmJoin(chat, msg.from, gmChat, M); return; }
-  if (st) { await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar shu yerda.\n\nPastdagi menyudan tanlang 👇', M); return; }
+  if (st) { await send(chat, '👋 ONE’ga xush kelibsiz! O‘yinlar shu yerda.\n\n🔤 Lotincha matn yuborsangiz — yangi o‘zbek alifbosiga o‘girib beraman.\n\nPastdagi menyudan tanlang 👇', M); return; }
   const titles = { start: '🚀 ONE platformasini oching:', mafia: '🕵️ Mafia — do‘stlar bilan onlayn o‘ynang:', mars: '🪐 ONE MARS — umumiy 3D Mars shahri:',
     home: '🏠 ONE HOME — 2D/3D uy, interyer va hovli loyihalash:', recipes: '🍲 50 ta retsept — o‘zbek va dunyo taomlari:', stiker: '✨ Stiker va emoji — o‘zingiznikini yarating:' };
   const open = { start: 'ONE’ni ochish', home: 'ONE HOME’ni ochish', recipes: 'Retseptlarni ochish', stiker: 'Stikerlarni ochish' };
@@ -174,7 +204,7 @@ async function setup() {
   const me = await api('getMe'); out.bot = '@' + me.username;
   await api('setWebhook', { url: HOOK, secret_token: secret(), allowed_updates: ['message', 'callback_query', 'my_chat_member', 'channel_post'], max_connections: 40 });
   out.webhook = 'ok';
-  await api('setMyCommands', { commands: [{ command: 'start', description: 'Botni ishga tushirish' }] }); out.commands = 'ok';
+  await api('setMyCommands', { commands: [{ command: 'start', description: 'Botni ishga tushirish' }, { command: 'alifbo', description: 'Yangi alifboga o‘girish' }] }); out.commands = 'ok';
   try {
     await api('setMyCommands', { scope: { type: 'all_group_chats' }, commands: [
       { command: 'mafia', description: 'Yangi Mafia o‘yini' }, { command: 'boshlash', description: 'O‘yinni darhol boshlash' },
@@ -219,3 +249,5 @@ module.exports = async (req, res) => {
   try { if (u) await handle(u); } catch (e) { console.error('bot error', e.code || e.message); }
   res.status(200).json({ ok: true });
 };
+
+module.exports.toNewAlphabet = toNewAlphabet;
