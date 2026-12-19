@@ -28,9 +28,15 @@ export const GIFTS = {
   rocket: { stars: 50, emoji: ['🚀'], price: 5000 },
   trophy: { stars: 100, emoji: ['🏆'] },
   ring: { stars: 100, emoji: ['💍'] },
-  diamond: { stars: 100, emoji: ['💎'] }
+  diamond: { stars: 100, emoji: ['💎'] },
+  // Telegram Premium: bot giftPremiumSubscription bilan faqat 3/6/12 oy (1000/1500/2500⭐). 1 oy — admin qo‘lda beradi.
+  p1: { stars: 0, months: 1, price: 20000, manual: true },
+  p3: { stars: 1000, months: 3, price: 60000 },
+  p6: { stars: 1500, months: 6, price: 100000 },
+  p12: { stars: 2500, months: 12, price: 180000 }
 };
-export const SHOP = ['heart', 'teddy', 'box', 'rose', 'cake', 'bouquet', 'rocket'];
+export const PREM = ['p1', 'p3', 'p6', 'p12'];
+export const SHOP = ['heart', 'teddy', 'box', 'rose', 'cake', 'bouquet', 'rocket', ...PREM];
 // Baraban: vazn 10 000 dan (0,01%). c = coin, g = Telegram sovg‘a.
 export const TIERS = {
   free: {
@@ -82,7 +88,7 @@ export const TIERS = {
     ]
   }
 };
-const DEF_CFG = { drumWeek: 3, shopStock: 10, userShopWeek: 1, userDrumWeek: 1, giftsOn: true, shopOn: true };
+const DEF_CFG = { drumWeek: 3, shopStock: 10, premStock: 2, userShopWeek: 1, userDrumWeek: 1, giftsOn: true, shopOn: true };
 
 // ---------- yordamchilar
 const enc = s => new TextEncoder().encode(s);
@@ -298,6 +304,7 @@ export class OneRuletka {
     if (!r.ok || !Array.isArray(r.result?.gifts)) return c ? c.map : {};
     const map = {};
     for (const [k, g] of Object.entries(GIFTS)) {
+      if (!g.emoji) continue; // Premium katalogda emas
       const m = r.result.gifts.find(
         x =>
           Number(x.star_count) === g.stars &&
@@ -508,11 +515,21 @@ export class OneRuletka {
     const g = this.row('SELECT * FROM rul_gifts WHERE id=?', id);
     if (!g || !['pending', 'failed'].includes(g.status)) return g?.status || 'none';
     const t = this.now();
+    const G = GIFTS[g.gift] || {};
+    if (G.manual) {
+      // 1 oylik Premium: admin o‘zi beradi — navbatga qo‘yiladi va adminga xabar ketadi
+      this.run("UPDATE rul_gifts SET status='manual', updated=? WHERE id=?", t, id);
+      await this.notifyAdmin(g);
+      return 'manual';
+    }
     this.run("UPDATE rul_gifts SET status='sending', tries=tries+1, updated=? WHERE id=?", t, id);
-    const cat = await this.catalog();
     let r;
-    if (!cat[g.gift]) r = { ok: false, description: 'catalog' };
-    else r = await this.tg('sendGift', { user_id: Number(g.uid), gift_id: cat[g.gift], text: 'ONE · Sovg‘a ruletkasi 🎡' });
+    if (G.months) r = await this.tg('giftPremiumSubscription', { user_id: Number(g.uid), month_count: G.months, star_count: G.stars, text: 'ONE · Sovg‘a ruletkasi 🎡' });
+    else {
+      const cat = await this.catalog();
+      if (!cat[g.gift]) r = { ok: false, description: 'catalog' };
+      else r = await this.tg('sendGift', { user_id: Number(g.uid), gift_id: cat[g.gift], text: 'ONE · Sovg‘a ruletkasi 🎡' });
+    }
     if (r.ok) {
       this.run("UPDATE rul_gifts SET status='sent', err='', updated=? WHERE id=?", this.now(), id);
       this.starCache = null;
@@ -532,6 +549,21 @@ export class OneRuletka {
     this.run('UPDATE rul_gifts SET status=?, err=?, updated=? WHERE id=?', st, err, this.now(), id);
     if (st === 'pending') await this.ctx.storage.setAlarm(Date.now() + 10 * 60e3);
     return st;
+  }
+  adminId() {
+    const list = String(this.env.ADMIN_IDS || '').split(/[\s,]+/).filter(x => /^\d{3,16}$/.test(x));
+    return list[0] || this.kv('admin_id') || null;
+  }
+  async notifyAdmin(g) {
+    const a = this.adminId();
+    if (!a) return;
+    const u = this.user(g.uid) || {};
+    const who = `${String(u.name || 'ONE').slice(0, 40)}${u.uname ? ' @' + u.uname : ''}`;
+    await this.tg('sendMessage', {
+      chat_id: Number(a),
+      text: `⭐ Telegram Premium · ${GIFTS[g.gift].months} oy\n👤 ${who}\n🆔 ${g.uid}\n🪙 ${g.coins} coin yechildi\n\nPremium’ni sovg‘a qilgach: 🎡 Ruletka boshqaruvi → ✓`,
+      reply_markup: { inline_keyboard: [[{ text: '👤 Profil', url: 'tg://user?id=' + g.uid }]] }
+    });
   }
   async alarm() {
     this.init();
@@ -560,13 +592,15 @@ export class OneRuletka {
       perUser: cfg.userShopWeek,
       reset: weekEnd(t),
       items: SHOP.map(k => {
-        const left = Math.max(0, cfg.shopStock - (sold[k] || 0));
+        const G = GIFTS[k],
+          stock = G.months ? cfg.premStock : cfg.shopStock;
+        const left = Math.max(0, stock - (sold[k] || 0));
         let off = '';
         if (!cfg.shopOn) off = 'off';
         else if (!left) off = 'sold';
-        else if (!cat[k]) off = 'catalog';
-        else if (free === null || free < GIFTS[k].stars) off = 'stars';
-        return { k, stars: GIFTS[k].stars, price: GIFTS[k].price, left, stock: cfg.shopStock, off };
+        else if (!G.months && !cat[k]) off = 'catalog';
+        else if (!G.manual && (free === null || free < G.stars)) off = 'stars';
+        return { k, stars: G.stars, months: G.months || 0, price: G.price, left, stock, off };
       })
     };
   }
@@ -668,7 +702,7 @@ export class OneRuletka {
       },
       coinsTotal: q('SELECT COALESCE(SUM(coins),0) n FROM rul_users'),
       gifts: this.rows(
-        "SELECT g.id, g.uid, u.name, g.gift, g.stars, g.source, g.status, g.tries, g.err, g.created FROM rul_gifts g LEFT JOIN rul_users u ON u.uid=g.uid WHERE g.status IN ('pending','failed','sending') OR g.created>? ORDER BY g.created DESC LIMIT 40",
+        "SELECT g.id, g.uid, u.name, g.gift, g.stars, g.source, g.status, g.tries, g.err, g.created FROM rul_gifts g LEFT JOIN rul_users u ON u.uid=g.uid WHERE g.status IN ('pending','failed','sending','manual') OR g.created>? ORDER BY g.created DESC LIMIT 40",
         t - 7 * 86400e3
       )
     };
@@ -680,11 +714,12 @@ export class OneRuletka {
         n = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v))));
       if (body.drumWeek !== undefined) c.drumWeek = n(body.drumWeek, 0, 100);
       if (body.shopStock !== undefined) c.shopStock = n(body.shopStock, 0, 500);
+      if (body.premStock !== undefined) c.premStock = n(body.premStock, 0, 100);
       if (body.userShopWeek !== undefined) c.userShopWeek = n(body.userShopWeek, 0, 10);
       if (body.userDrumWeek !== undefined) c.userDrumWeek = n(body.userDrumWeek, 0, 10);
       if (body.giftsOn !== undefined) c.giftsOn = !!body.giftsOn;
       if (body.shopOn !== undefined) c.shopOn = !!body.shopOn;
-      for (const k of ['drumWeek', 'shopStock', 'userShopWeek', 'userDrumWeek']) if (!Number.isFinite(c[k])) c[k] = DEF_CFG[k];
+      for (const k of ['drumWeek', 'shopStock', 'premStock', 'userShopWeek', 'userDrumWeek']) if (!Number.isFinite(c[k])) c[k] = DEF_CFG[k];
       this.kv('cfg', c);
       return this.admState(false);
     }
@@ -694,6 +729,24 @@ export class OneRuletka {
       if (g.status === 'failed') this.run("UPDATE rul_gifts SET status='pending', tries=0 WHERE id=?", g.id);
       await this.deliver(g.id);
       return this.admState(true);
+    }
+    if (op === 'adm_done') {
+      // qo‘lda berilgan Premium: admin bergach belgilaydi
+      const g = this.row("SELECT * FROM rul_gifts WHERE id=? AND status='manual'", String(body.id || ''));
+      if (!g) throw bad('nf', 'Topilmadi');
+      this.run("UPDATE rul_gifts SET status='sent', err='', updated=? WHERE id=?", this.now(), g.id);
+      return this.admState(false);
+    }
+    if (op === 'adm_refund') {
+      // qo‘lda berilmaydigan bo‘lsa: coin to‘liq qaytariladi
+      const g = this.row("SELECT * FROM rul_gifts WHERE id=? AND status='manual'", String(body.id || ''));
+      if (!g) throw bad('nf', 'Topilmadi');
+      this.ctx.storage.transactionSync(() => {
+        this.run("UPDATE rul_gifts SET status='refunded', err='admin', updated=? WHERE id=?", this.now(), g.id);
+        this.credit(g.uid, g.coins, 'refund', g.id);
+        this.run('UPDATE rul_week SET buys=MAX(0,buys-1) WHERE uid=? AND week=?', g.uid, g.week);
+      });
+      return this.admState(false);
     }
     if (op === 'adm_cancel') {
       // drum sovg‘asi yuborib bo‘lmasa: bekor qilinadi va o‘rniga coin beriladi (100⭐ ≈ 10 000 coin)
