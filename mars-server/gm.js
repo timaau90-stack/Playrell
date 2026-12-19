@@ -814,6 +814,16 @@ export class OneGroupMafia {
       Date.now()
     );
     const winners = g.players.filter(p => w !== 'none' && teamOf(p.role) === w);
+    if (this.env.RUL) {
+      // ONE coin (Sovg‘a ruletkasi): tugagan o‘yin uchun har ishtirokchiga +2 (kunlik chegara ruletka serverida)
+      const stub = this.env.RUL.get(this.env.RUL.idFromName('one-rul-1'));
+      const users = g.players.map(p => ({ id: p.id, name: p.name }));
+      this.ctx.waitUntil(
+        stub
+          .fetch('https://rul/game', { method: 'POST', body: JSON.stringify({ src: 'gm', gid: `${g.chat}:${g.started}`, users }) })
+          .catch(() => {})
+      );
+    }
     await this.say(
       g.chat,
       `${title}\n` +
