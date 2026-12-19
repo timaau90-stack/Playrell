@@ -1617,6 +1617,12 @@ var OneTerritory = class {
       if (r.kind === "tourney" && r.champion === m.uid && tgHumans >= 2) amt += 25;
       coins[m.uid] = this.reward(m.uid, m.name, r.gid, amt, win, P.st.cap, r.kind);
     }
+    // ONE coin (Sovg‘a ruletkasi): tugagan o‘yin uchun Telegram foydalanuvchiga +2 (kunlik chegara ruletka serverida)
+    const rulUsers = r.members.filter((m) => !m.bot && m.tg && !m.left && /^tg:\d+$/.test(m.uid)).map((m) => ({ id: m.uid.slice(3), name: m.name }));
+    if (rulUsers.length && this.env.RUL) {
+      const stub = this.env.RUL.get(this.env.RUL.idFromName("one-rul-1"));
+      this.ctx.waitUntil(stub.fetch("https://rul/game", { method: "POST", body: JSON.stringify({ src: "terr", gid: r.gid, users: rulUsers }) }).catch(() => {}));
+    }
     const forAll = { k: "end", code: r.code, kind: r.kind, gid: r.gid, why: res.why, winners: res.winners, winTeam: res.winTeam, t: res.t, stats, round: r.round, rounds: r.rounds, score: r.kind === "tourney" ? r.score : null, champion: r.champion };
     r.last = { forAll };
     for (const m of r.members) if (!m.bot) this.tell(this.conns.get(m.uid), { ...forAll, coins: coins[m.uid] ?? null, profile: this.profile(m.uid) });
