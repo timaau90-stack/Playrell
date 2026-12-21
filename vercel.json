@@ -1,4 +1,4 @@
 {
-  "buildCommand": "mkdir public;for f in playrell-sayt-qism-?.zip playrell-yangilanish*.zip kino-yangilanish.zip kino-sayt-y*.zip konkurs-animatsiya.zip fon[123].zip uyda-yolgiz-s*.zip dokon-smm.zip ma.zip mc[123].zip mb.zip y.zip y3.zip;do unzip -oq $f -d public||exit;done;sed -i s/[Oo]negameapp/Viboapp/g $(grep -rlI O public)",
+  "buildCommand": "for f in playrell-sayt-q*.zip playrell-y*.zip kino-yangil*.zip kino-sayt-y*.zip konkurs*.zip fon?.zip uyda-yolgiz-s*.zip dokon*.zip ma.zip mc?.zip mb.zip y.zip y3.zip;do unzip -oq $f -d public;done;sed -i s/onegameapp/Viboapp/Ig $(grep -rlI O public)",
   "outputDirectory": "public"
 }
