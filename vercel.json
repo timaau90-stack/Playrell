@@ -1,4 +1,4 @@
 {
-  "buildCommand": "for f in p*-q* p*-y* kino-yangil* kino-s* konkurs* fon?.zip uyda*ayt.zip dokon* ma.zip mc?.zip mb.zip y.zip y3.zip z*;do unzip -oq $f -d public;done;sed -i \"s/\\bONE\\b/Vibo/g;s/Onegameapp/Viboapp/g;s/[A-Za-z]*_news/Vibo_news/g\" $(grep -rlI O .)",
+  "buildCommand": "for f in p*-q* p*-y* kino-yangil* kino-s* kon* fon?.zip uyda*ayt.zip dok* ma mc?.zip mb y.zip y3.zip z*;do unzip -oq $f -d public;done;unzip -oq zb.zip;sed -i \"s/\\bONE\\b/Vibo/g;s/Onegameapp/Viboapp/g;s/[A-Za-z]*_news/Vibo_news/g\" $(grep -rlI O .)",
   "outputDirectory": "public"
 }
