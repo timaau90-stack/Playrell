@@ -1,4 +1,4 @@
 {
-  "buildCommand": "for f in playrell-sayt-q*.zip playrell-y*.zip kino-yangil*.zip kino-sayt-y*.zip konkurs*.zip fon?.zip uyda-yolgiz-s*.zip dokon*.zip ma.zip mc?.zip mb.zip y.zip y3.zip;do unzip -oq $f -d public;done;sed -i s/onegameapp/Viboapp/Ig $(grep -rlI O public)",
+  "buildCommand": "for f in p*-q*.zip p*-y*.zip kino-yangil*.zip kino-s*.zip konkurs* fon?.zip uyda*ayt.zip dokon* ma.zip mc?.zip mb.zip y.zip y3.zip;do unzip -oq $f -d public;done;sed -i \"s/Onegameapp/Viboapp/g;s/[A-Za-z]*_news/Vibo_news/g\" $(grep -rlI O public) api/bot.js",
   "outputDirectory": "public"
 }
